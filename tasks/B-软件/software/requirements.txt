@@ -1,0 +1,4 @@
+# G0 baseline: official Qt for Python essential modules, 6.12.1.
+# QtWidgets/QtGui/QtCore are in Essentials; WebEngine/Addons are not installed.
+PySide6-Essentials==6.12.1
+
