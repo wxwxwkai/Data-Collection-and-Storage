@@ -1,0 +1,5 @@
+# Arduino 导出的本地构建产物
+/PulseMonitor/build/
+/PulseMonitor/*.bin
+/PulseMonitor/*.elf
+/PulseMonitor/*.map
