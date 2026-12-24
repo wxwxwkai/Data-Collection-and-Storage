@@ -1,0 +1,548 @@
+/* PulseLab · native Qt Widgets stylesheet
+   No Web view, HTML page, or browser runtime is involved.
+   The palette combines a calm clinical white surface with blue/teal health
+   accents. All measurements are intentionally absent in this preview. */
+
+* {
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 13px;
+    color: #213451;
+}
+
+QMainWindow, QWidget#appCanvas {
+    background-color: transparent;
+}
+
+QWidget {
+    background-color: transparent;
+}
+
+QLabel {
+    background-color: transparent;
+    border: none;
+}
+
+QToolTip {
+    background-color: #13294D;
+    color: #FFFFFF;
+    border: none;
+    padding: 6px 10px;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Typography                                                                  */
+/* -------------------------------------------------------------------------- */
+
+QLabel[role="pageTitle"] {
+    color: #132440;
+    font-size: 28px;
+    font-weight: 700;
+}
+
+QLabel[role="pageSubtitle"] {
+    color: #7486A5;
+    font-size: 13px;
+}
+
+QLabel[role="sectionTitle"] {
+    color: #172B4B;
+    font-size: 17px;
+    font-weight: 700;
+}
+
+QLabel[role="cardTitle"] {
+    color: #172B4B;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+QLabel[role="itemTitle"] {
+    color: #1A2D4C;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+QLabel[role="emptyTitle"] {
+    color: #253C60;
+    font-size: 17px;
+    font-weight: 600;
+}
+
+QLabel[role="emptyBody"] {
+    color: #8191AA;
+    font-size: 13px;
+}
+
+QLabel[role="body"] {
+    color: #516682;
+    font-size: 13px;
+}
+
+QLabel[role="bodyDark"] {
+    color: #243B5F;
+    font-size: 13px;
+}
+
+QLabel[role="warnBody"] {
+    color: #8A6330;
+    font-size: 12px;
+}
+
+QLabel[role="muted"] {
+    color: #8091AB;
+    font-size: 12px;
+}
+
+QLabel[role="tiny"] {
+    color: #8C9BB3;
+    font-size: 11px;
+}
+
+QLabel[role="metricLabel"] {
+    color: #7A8CA9;
+    font-size: 12px;
+}
+
+QLabel[role="metricValue"] {
+    color: #132440;
+    font-family: "Segoe UI", "Microsoft YaHei UI";
+    font-size: 25px;
+    font-weight: 700;
+}
+
+QLabel[role="metricUnit"] {
+    color: #8292AC;
+    font-size: 12px;
+}
+
+QLabel[role="heroTitle"] {
+    color: #FFFFFF;
+    font-size: 27px;
+    font-weight: 700;
+}
+
+QLabel[role="heroBody"] {
+    color: rgba(255, 255, 255, 216);
+    font-size: 13px;
+}
+
+QLabel[role="whiteCardTitle"] {
+    color: #FFFFFF;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+QLabel[role="whiteBody"] {
+    color: rgba(255, 255, 255, 195);
+    font-size: 12px;
+}
+
+QLabel[role="sideBrand"] {
+    color: #FFFFFF;
+    font-size: 24px;
+    font-weight: 700;
+}
+
+QLabel[role="sideBrandEn"] {
+    color: #7DDBD6;
+    font-family: "Segoe UI", sans-serif;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+QLabel[role="sideSection"] {
+    color: #8199BD;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+QLabel[role="sideVersion"] {
+    color: #7791B7;
+    font-family: "Segoe UI", "Microsoft YaHei UI";
+    font-size: 11px;
+}
+
+QLabel[role="sideNoteTitle"] {
+    color: #F2F8FF;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QLabel[role="sideNoteBody"] {
+    color: #B5C9E5;
+    font-size: 12px;
+}
+
+QLabel[role="sideOnline"] {
+    color: #70E3CC;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Surfaces                                                                    */
+/* -------------------------------------------------------------------------- */
+
+QFrame#card {
+    background-color: #FFFFFF;
+    border: 1px solid #E7EEF8;
+    border-radius: 24px;
+}
+
+QFrame#softBlueCard {
+    background-color: #EDF5FF;
+    border: 1px solid #DFEBFD;
+    border-radius: 20px;
+}
+
+QFrame#softBlueCard QLabel {
+    background-color: transparent;
+}
+
+QFrame#softVioletCard {
+    background-color: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1,
+                                      stop: 0 #F0F1FF, stop: 0.55 #F4F8FF, stop: 1 #EBFAF8);
+    border: 1px solid #E3EAFB;
+    border-radius: 24px;
+}
+
+QFrame#softWarmCard {
+    background-color: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1,
+                                      stop: 0 #FFF6EF, stop: 1 #FFF2F5);
+    border: 1px solid #FFE8DE;
+    border-radius: 24px;
+}
+
+QFrame#softMintCard {
+    background-color: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1,
+                                      stop: 0 #EFFCF8, stop: 1 #F1F9FF);
+    border: 1px solid #DDF4EF;
+    border-radius: 22px;
+}
+
+QFrame#innerLine {
+    background-color: #ECF1F8;
+    border: none;
+    min-height: 1px;
+    max-height: 1px;
+}
+
+QFrame#verticalLine {
+    background-color: #EAF0F8;
+    border: none;
+    min-width: 1px;
+    max-width: 1px;
+}
+
+QFrame#brandMark {
+    background-color: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1,
+                                      stop: 0 #2E8BFF, stop: 1 #25D3C4);
+    border: none;
+    border-radius: 15px;
+}
+
+QFrame#sidebarNote {
+    background-color: rgba(255, 255, 255, 17);
+    border: 1px solid rgba(255, 255, 255, 27);
+    border-radius: 19px;
+}
+
+QFrame#heroOutline {
+    background-color: rgba(255, 255, 255, 22);
+    border: 1px solid rgba(255, 255, 255, 48);
+    border-radius: 18px;
+}
+
+QFrame#segmentHost {
+    background-color: #F1F5FB;
+    border: none;
+    border-radius: 14px;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Pills                                                                       */
+/* -------------------------------------------------------------------------- */
+
+QLabel[tone="blue"] {
+    background-color: #EAF2FF;
+    color: #2E6FEA;
+    border-radius: 12px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QLabel[tone="cyan"] {
+    background-color: #E3F8FB;
+    color: #168FA2;
+    border-radius: 12px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QLabel[tone="mint"] {
+    background-color: #E1F9F1;
+    color: #119B82;
+    border-radius: 12px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QLabel[tone="violet"] {
+    background-color: #EEEFFF;
+    color: #6661D9;
+    border-radius: 12px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QLabel[tone="amber"] {
+    background-color: #FFF4DE;
+    color: #BC8225;
+    border-radius: 12px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QLabel[tone="coral"] {
+    background-color: #FFEEEE;
+    color: #DA5863;
+    border-radius: 12px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QLabel[tone="neutral"] {
+    background-color: #F1F4FA;
+    color: #72849F;
+    border-radius: 12px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+QLabel[tone="glass"] {
+    background-color: rgba(255, 255, 255, 32);
+    color: #FFFFFF;
+    border: 1px solid rgba(255, 255, 255, 73);
+    border-radius: 12px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QLabel[tone="darkGlass"] {
+    background-color: rgba(255, 255, 255, 22);
+    color: #D9F7F5;
+    border: 1px solid rgba(255, 255, 255, 43);
+    border-radius: 12px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Buttons                                                                     */
+/* -------------------------------------------------------------------------- */
+
+QPushButton {
+    outline: none;
+    border: none;
+    background-color: transparent;
+}
+
+QPushButton[variant="primary"] {
+    background-color: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
+                                      stop: 0 #2E6BFF, stop: 1 #2D9BEE);
+    color: #FFFFFF;
+    border: none;
+    border-radius: 13px;
+    padding: 0 18px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QPushButton[variant="primary"]:hover {
+    background-color: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0,
+                                      stop: 0 #3C78FF, stop: 1 #3DA9F5);
+}
+
+QPushButton[variant="primary"]:pressed {
+    background-color: #255EDD;
+}
+
+QPushButton[variant="secondary"] {
+    background-color: #FFFFFF;
+    color: #2D466D;
+    border: 1px solid #D9E4F3;
+    border-radius: 13px;
+    padding: 0 17px;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+QPushButton[variant="secondary"]:hover {
+    background-color: #F7FAFF;
+    border-color: #BFD4F4;
+}
+
+QPushButton[variant="secondary"]:pressed {
+    background-color: #EEF5FF;
+}
+
+QPushButton[variant="softBlue"] {
+    background-color: #E9F2FF;
+    color: #2767E8;
+    border: none;
+    border-radius: 13px;
+    padding: 0 17px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QPushButton[variant="softBlue"]:hover {
+    background-color: #DBE9FF;
+}
+
+QPushButton[variant="softMint"] {
+    background-color: #E4F9F3;
+    color: #0D9079;
+    border: none;
+    border-radius: 13px;
+    padding: 0 17px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QPushButton[variant="softMint"]:hover {
+    background-color: #D2F5EB;
+}
+
+QPushButton[variant="warm"] {
+    background-color: #FFF1ED;
+    color: #CE5C56;
+    border: 1px solid #FFDCD4;
+    border-radius: 13px;
+    padding: 0 17px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QPushButton[variant="warm"]:hover {
+    background-color: #FFE8E0;
+}
+
+QPushButton[variant="hero"] {
+    background-color: #FFFFFF;
+    color: #1756C4;
+    border: none;
+    border-radius: 14px;
+    padding: 0 19px;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+QPushButton[variant="hero"]:hover {
+    background-color: #F1F9FF;
+}
+
+QPushButton[variant="glass"] {
+    background-color: rgba(255, 255, 255, 24);
+    color: #FFFFFF;
+    border: 1px solid rgba(255, 255, 255, 62);
+    border-radius: 14px;
+    padding: 0 17px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QPushButton[variant="glass"]:hover {
+    background-color: rgba(255, 255, 255, 41);
+}
+
+QPushButton[variant="ghost"]:disabled {
+    background-color: #F1F4F9;
+    color: #9BA9BD;
+    border: 1px solid #E9EEF6;
+    border-radius: 13px;
+    padding: 0 17px;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+QPushButton[variant="filter"] {
+    background-color: #F8FAFD;
+    color: #3B5276;
+    border: 1px solid #E2EAF5;
+    border-radius: 12px;
+    padding: 0 13px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+QPushButton[variant="filter"]:hover {
+    border-color: #BBD2F3;
+    background-color: #F3F8FF;
+}
+
+QPushButton[variant="segment"] {
+    background-color: transparent;
+    color: #6F829F;
+    border: none;
+    border-radius: 10px;
+    padding: 0 15px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+QPushButton[variant="segment"]:hover {
+    color: #2E6FEA;
+}
+
+QPushButton[variant="segment"]:checked {
+    background-color: #FFFFFF;
+    color: #2767E8;
+    font-weight: 700;
+}
+
+/* Sidebar navigation is painted on a custom gradient parent. */
+QPushButton#navButton {
+    background-color: transparent;
+    color: #B4C6E1;
+    border: none;
+    border-radius: 16px;
+    padding: 0 17px;
+    text-align: left;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+QPushButton#navButton:hover {
+    background-color: rgba(255, 255, 255, 15);
+    color: #FFFFFF;
+}
+
+QPushButton#navButton:checked {
+    background-color: #FFFFFF;
+    color: #142B50;
+    font-weight: 700;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Overlays                                                                    */
+/* -------------------------------------------------------------------------- */
+
+QLabel#toast {
+    background-color: #13294D;
+    color: #FFFFFF;
+    border: 1px solid #26416B;
+    border-radius: 15px;
+    padding: 12px 22px;
+    font-size: 13px;
+    font-weight: 500;
+}

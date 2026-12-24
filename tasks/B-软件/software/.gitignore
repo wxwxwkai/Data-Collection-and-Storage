@@ -1,0 +1,16 @@
+# Local toolchain, SDKs and build products
+.tools/
+.qt/
+build/
+build-*/
+CMakeUserPresets.json
+*.user
+
+# Runtime artifacts
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+exports/
+captures/
