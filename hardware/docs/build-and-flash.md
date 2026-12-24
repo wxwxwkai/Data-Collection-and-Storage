@@ -1,0 +1,45 @@
+# A-03｜Arduino IDE 编译、烧录和串口自检
+
+工程入口为 [PulseMonitor.ino](../firmware/PulseMonitor/PulseMonitor.ino)，必须保留同目录 [PulseProtocol.h](../firmware/PulseMonitor/PulseProtocol.h)。目标为经典 ESP32-WROOM-32 系列，协议见[串口 v1](../protocol/serial-v1.md)。固件 1.0.0 已交叉编译，未实板烧录或测量。
+
+## 一、Arduino IDE 选板与验证
+
+1. 用「文件 → 打开」选择工程入口。已安装的环境为 Windows 商店版 Arduino IDE 1.8.19 和 Espressif Systems 的 esp32 4.0.0。无需另装 PulseSensor 库。新环境按[乐鑫安装指南](https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html)添加稳定版开发板索引并从开发板管理器安装相同版本。工程使用开发板包内置 Preferences、esp_timer、esp_random 和 esp_adc 单次采样驱动。
+2. 在「工具 → 开发板」选择 esp32 下的 **ESP32 Dev Module**（esp32:esp32:esp32）。确认底部状态栏显示此板。编译基线为默认 4 MB 分区、调试级别 None。烧录前核实实物容量。若菜单有 Erase All Flash Before Sketch Upload，保持 Disabled。
+3. 首块板预分配 PLS00001，首次运行时写入 NVS 的 pulse/dev。首次给另一块板烧录前，按登记表替换 firstDevice，使用 PLS 加五位数字。已存在的编号优先，改常量无法覆盖。读写失败或格式非法时拒绝业务命令并返回 DEVICE。不得为改号直接擦除整板。
+4. 单击左上角「验证」或按 Ctrl+R。编译无需连接板卡。若提示找不到 esp_adc/adc_oneshot.h，检查选板和开发板包版本。CLI 等效验证命令为 `arduino-cli compile --fqbn esp32:esp32:esp32 hardware/firmware/PulseMonitor`，从仓库根目录执行，CLI 需能发现相同的已安装开发板包。商店版 IDE 的 ArduinoData 目录可能与 CLI 默认目录不同。
+
+## 二、上传和恢复
+
+1. 上传会覆盖板上应用。核对目标板和原有程序，先断开探头，用支持数据传输的 Micro-USB 线连接裸板。按插拔前后差异选择 CH340 对应 COM 口，不选蓝牙串口。若没有新端口，检查线材、USB 接口和设备管理器中的驱动。
+2. 关闭占用串口的软件，上传速度先选 115200，点击「上传」。若停在 Connecting，确认板型和端口，按住 BOOT，短按 EN 后释放 EN，开始写入再松开 BOOT。上传完成后如未启动，松开 BOOT 并短按 EN。禁止写入期间拔线。
+3. 若反复重启，先断电，移除外部接线，核对板型、供电和 Flash 设置，再重新上传已验证工程。恢复旧版本须使用留存的原始工程及匹配参数。复位后应回到停止、100 Hz、序号 0，新 boot、原 dev。断开串口监视器不保证停止，结束前主动发 STOP。
+
+## 三、串口监视器
+
+打开「工具 → 串口监视器」，波特率 **115200**，行尾选 **换行符（仅 LF）**。逐行粘贴下列命令，勿输入引号、空格或字面量反斜杠 n。每次收到应答再发下一条。初始每秒应有 S，未启动时无 D。
+
+| 操作 | 完整输入 | 预期 |
+|---|---|---|
+| 查询身份 | `@C,1,1,HELLO*C470` | I 返回编号、启动标记、1.0.0、100、0 和微秒时刻 |
+| 配置 50 Hz | `@C,1,2,RATE,50*B0DF` | A 含 RATE,50,0,0 |
+| 启动 | `@C,1,3,START*E052` | A 后出现 D，相邻时刻约差 20000 µs |
+| 运行中改为 100 Hz | `@C,1,4,RATE,100*E1F7` | A 指明切换序号，此后间隔约 10000 µs |
+| 非法频率 | `@C,1,5,RATE,99*D530` | N 返回 RANGE，维持 100 Hz |
+| 再查配置 | `@C,1,6,HELLO*DD34` | I 显示 100、1 |
+| 停止 | `@C,1,7,STOP*422E` | A 后停止 D，S 继续 |
+
+若只有 S，检查行尾、大小写和 CRC。开串口可能触发复位。复位后重新握手，不复位时核对当前状态。同一请求编号只能原样重发，改变内容需换号并重算 CRC。裸板悬空引脚的数值没有脉搏意义。通过[接线核验](wiring.md)后才能按[校准规程](calibration.md)开展教学检查。退出串口监视器后再连接 B 的软件。
+
+## 四、实现与复测
+
+- 以启动后单调微秒时钟维护绝对采样期限。GPIO34 使用 ADC1 通道 6、12 位、最大衰减档。读取错误不发 D。没有接触检测，探头拔掉时 ADC 仍可能读出数值。
+- 主循环每轮最多收 32 字节，按串口剩余可写空间发送。8 个帧位中为状态和应答留出空间，队列拥塞时按协议报告丢样，最后一个位置优先允许 STOP，其他新命令返回 BUSY。实际抖动、UART 吞吐与 USB 复位行为须实板验证。
+- Windows PowerShell 在仓库根目录执行以下命令，复测与固件共用的协议及调度逻辑。测试输入全部为 SIMULATED，不访问任何 COM 口。
+
+```powershell
+g++.exe -std=c++17 -Wall -Wextra -Werror -pedantic hardware/tests/firmware_test.cpp -o "$env:TEMP\pulse-test.exe"
+if ($LASTEXITCODE -eq 0) { & "$env:TEMP\pulse-test.exe" }
+```
+
+[本次验证记录](../tests/firmware-verification.md)
