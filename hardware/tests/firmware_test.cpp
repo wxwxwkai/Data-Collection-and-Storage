@@ -60,7 +60,7 @@ int main() {
   assert(pulse::validDevice("PLS00001") && !pulse::validDevice("SIM00001"));
   Rig r;
   r.feed("noise@bad@C,1,1,HELLO*C470\n");
-  r.expect("I,1,1,PLS00001,1234ABCD,1.0.0,100,0,0");
+  r.expect("I,1,1,PLS00001,1234ABCD,1.1.0,100,0,0");
   r.feed("@C,1,2,RATE,50*B0DF\n@C,1,3,START*E052\n");
   assert(r.drain() == "@A,1,2,RATE,50,0,0*51B1\n@A,1,3,START,50,1,0*B0BB\n");
   r.at(19999);
@@ -155,6 +155,28 @@ int main() {
       assert(steady.drain() == expected);
     }
   }
+  // 绘图与正式采样共用定时器，绘图不消耗正式序号，也不混入状态帧。
+  Rig plot;
+  plot.io.limit = 1;
+  plot.feed("@PLOT\n");
+  for (int i = 1; i <= 105; ++i) {
+    plot.at(i * 10000);
+    assert(plot.drain() == "2048\n");
+  }
+  plot.feed("@NORMAL\n");
+  plot.at(1050000);
+  plot.expect("S,1,1234ABCD,1050000,100,0,0,0");
+  plot.request("C,1,1,RATE,50","A,1,1,RATE,50,0,0");
+  plot.feed("@PLOT\n");
+  plot.at(1060000);
+  plot.expect("");
+  plot.at(1070000);
+  assert(plot.drain() == "2048\n");
+  plot.request("C,1,2,HELLO","I,1,2,PLS00001,1234ABCD,1.1.0,50,0,1070000");
+  plot.request("C,1,3,START","A,1,3,START,50,1,0");
+  plot.feed("@PLOT\n@NORMAL\n");
+  plot.at(1090000);
+  plot.expect("D,1,1234ABCD,0,1090000,2048,0");
   Rig wide;
   wide.at(4294960000ULL);
   wide.expect("S,1,1234ABCD,4294960000,100,0,0,0");

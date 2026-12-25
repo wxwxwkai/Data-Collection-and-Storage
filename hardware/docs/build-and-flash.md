@@ -1,5 +1,11 @@
 # A-03｜Arduino IDE 编译、烧录和串口自检
 
+## 查看实时波形
+
+电脑端直接运行 [PulseView.cmd](../tools/PulseView.cmd)，默认使用 COM5，其他端口可传入参数，例如 `PulseView.cmd COM6`。此工具仅连接 PLS00001，支持固件 1.0.0 和 1.1.0。先关掉其他占用端口的窗口。工具以 100 Hz 显示最近 8 秒的原始 ADC 波形，关闭窗口时发送 STOP 并释放端口。波形包括环境光和运动干扰，不能据此判断心率。
+
+烧录 1.1.0 后也可直接用 Arduino IDE 1.8.19。先关掉电脑端波形窗口，选择设备端口，按 Ctrl+Shift+L 打开串口绘图器，选择 115200 和「换行符」。发送 `@PLOT` 开始，发送 `@NORMAL` 退出后再关闭绘图器。若正式采集正在进行，先从原程序停止。绘图器若保留旧协议字段导致坐标压缩，保持绘图模式重新打开窗口，若开串口触发复位则再次发送 `@PLOT`。
+
 工程入口为 [PulseMonitor.ino](../firmware/PulseMonitor/PulseMonitor.ino)，必须保留同目录 [PulseProtocol.h](../firmware/PulseMonitor/PulseProtocol.h)。目标为经典 ESP32-WROOM-32 系列，协议见[串口 v1](../protocol/serial-v1.md)。固件 1.0.0 已交叉编译，未实板烧录或测量。
 
 ## 一、Arduino IDE 选板与验证
