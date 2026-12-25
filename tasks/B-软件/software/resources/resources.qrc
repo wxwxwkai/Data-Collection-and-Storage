@@ -1,0 +1,33 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <qresource prefix="/">
+        <file>theme/theme.qss</file>
+        <file>icons/users.svg</file>
+        <file>icons/user-plus.svg</file>
+        <file>icons/watch.svg</file>
+        <file>icons/link.svg</file>
+        <file>icons/sliders.svg</file>
+        <file>icons/heart-pulse.svg</file>
+        <file>icons/bell.svg</file>
+        <file>icons/shield-alert.svg</file>
+        <file>icons/shield.svg</file>
+        <file>icons/trend.svg</file>
+        <file>icons/file.svg</file>
+        <file>icons/file-text.svg</file>
+        <file>icons/plus.svg</file>
+        <file>icons/arrow-right.svg</file>
+        <file>icons/play.svg</file>
+        <file>icons/stop.svg</file>
+        <file>icons/search.svg</file>
+        <file>icons/download.svg</file>
+        <file>icons/check.svg</file>
+        <file>icons/clock.svg</file>
+        <file>icons/info.svg</file>
+        <file>icons/sparkle.svg</file>
+        <file>icons/activity.svg</file>
+        <file>icons/refresh.svg</file>
+        <file>icons/calendar.svg</file>
+        <file>icons/chevron-down.svg</file>
+        <file>icons/database.svg</file>
+    </qresource>
+</RCC>

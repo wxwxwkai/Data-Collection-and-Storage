@@ -1,0 +1,179 @@
+#include "ui/main_window.h"
+
+#include "ui/pages/alerts_page.h"
+#include "ui/pages/connection_page.h"
+#include "ui/pages/history_page.h"
+#include "ui/pages/monitoring_page.h"
+#include "ui/pages/report_page.h"
+#include "ui/pages/subject_device_page.h"
+#include "ui/theme.h"
+#include "ui/widgets/sidebar.h"
+
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLinearGradient>
+#include <QPainter>
+#include <QRadialGradient>
+#include <QResizeEvent>
+#include <QStackedWidget>
+#include <QTimer>
+#include <QVBoxLayout>
+
+namespace pulselab::ui {
+
+namespace {
+
+// A quiet cool-paper backdrop painted by QPainter. The two low-contrast light
+// blooms give the white cards depth without introducing any decoration that
+// could be mistaken for data.
+class AppCanvas final : public QWidget {
+public:
+    explicit AppCanvas(QWidget *parent = nullptr)
+        : QWidget(parent)
+    {
+        setObjectName(QStringLiteral("appCanvas"));
+        setAttribute(Qt::WA_StyledBackground, false);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+
+        QLinearGradient paper(0, 0, width(), height());
+        paper.setColorAt(0.0, QColor(QStringLiteral("#F6F8FC")));
+        paper.setColorAt(0.55, QColor(QStringLiteral("#F3F7FB")));
+        paper.setColorAt(1.0, QColor(QStringLiteral("#F4F6FC")));
+        painter.fillRect(rect(), paper);
+
+        QRadialGradient skyGlow(QPointF(width() * 0.88, height() * 0.02), qMax(430.0, width() * 0.38));
+        skyGlow.setColorAt(0.0, QColor(90, 157, 255, 21));
+        skyGlow.setColorAt(1.0, QColor(90, 157, 255, 0));
+        painter.fillRect(rect(), skyGlow);
+
+        QRadialGradient mintGlow(QPointF(width() * 0.28, height() * 0.96),
+                                 qMax(440.0, height() * 0.52));
+        mintGlow.setColorAt(0.0, QColor(76, 212, 199, 13));
+        mintGlow.setColorAt(1.0, QColor(76, 212, 199, 0));
+        painter.fillRect(rect(), mintGlow);
+    }
+};
+
+} // namespace
+
+MainWindow::MainWindow(QWidget *parent)
+    : QMainWindow(parent)
+{
+    setObjectName(QStringLiteral("mainWindow"));
+    setWindowTitle(QStringLiteral("脉迹 PulseLab · 教学脉搏监测"));
+    setWindowIcon(theme::icon(QStringLiteral("heart-pulse"),
+                              QColor(QStringLiteral("#2E6BFF")), 32));
+    resize(1440, 900);
+    setMinimumSize(1180, 780);
+
+    auto *canvas = new AppCanvas(this);
+    setCentralWidget(canvas);
+    auto *root = new QHBoxLayout(canvas);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+
+    m_sidebar = new Sidebar(canvas);
+    root->addWidget(m_sidebar);
+
+    m_stack = new QStackedWidget(canvas);
+    m_stack->setObjectName(QStringLiteral("pageStack"));
+    m_stack->setAttribute(Qt::WA_StyledBackground, false);
+    m_stack->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    root->addWidget(m_stack, 1);
+
+    const QVector<PreviewPage *> pages = {
+        new SubjectDevicePage(m_stack),
+        new ConnectionPage(m_stack),
+        new MonitoringPage(m_stack),
+        new AlertsPage(m_stack),
+        new HistoryPage(m_stack),
+        new ReportPage(m_stack)
+    };
+    for (PreviewPage *page : pages) {
+        m_pages.push_back(page);
+        m_stack->addWidget(page);
+        connect(page, &PreviewPage::previewRequested, this, &MainWindow::showToast);
+    }
+
+    m_toastTimer = new QTimer(this);
+    m_toastTimer->setSingleShot(true);
+    connect(m_toastTimer, &QTimer::timeout, this, [this] {
+        m_toast->hide();
+    });
+
+    m_toast = new QLabel(canvas);
+    m_toast->setObjectName(QStringLiteral("toast"));
+    m_toast->setAlignment(Qt::AlignCenter);
+    m_toast->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    m_toast->setMaximumWidth(840);
+    m_toast->hide();
+
+    connect(m_sidebar, &Sidebar::navigationRequested, this, &MainWindow::navigateTo);
+    navigateTo(0);
+}
+
+int MainWindow::currentPageIndex() const
+{
+    return m_stack ? m_stack->currentIndex() : -1;
+}
+
+int MainWindow::pageCount() const
+{
+    return m_pages.size();
+}
+
+QStringList MainWindow::pageTitles() const
+{
+    return Sidebar::pageNames();
+}
+
+void MainWindow::navigateTo(int index)
+{
+    if (!m_stack || index < 0 || index >= m_stack->count()) {
+        return;
+    }
+    m_stack->setCurrentIndex(index);
+    m_sidebar->setCurrentIndex(index);
+    m_toast->hide();
+    m_toastTimer->stop();
+}
+
+void MainWindow::showToast(const QString &message)
+{
+    m_toast->setText(message);
+    m_toast->adjustSize();
+    m_toast->setFixedWidth(m_toast->sizeHint().width() + 8);
+    positionToast();
+    m_toast->show();
+    m_toast->raise();
+    m_toastTimer->start(2800);
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    positionToast();
+}
+
+void MainWindow::positionToast()
+{
+    if (!m_toast || !m_toast->parentWidget() || !m_sidebar) {
+        return;
+    }
+    QWidget *host = m_toast->parentWidget();
+    const int contentX = m_sidebar->width();
+    const int contentWidth = qMax(1, host->width() - contentX);
+    const int width = qMin(m_toast->width(), qMax(1, contentWidth - 48));
+    m_toast->setFixedWidth(width);
+    const int x = contentX + (contentWidth - width) / 2;
+    const int y = qMax(16, host->height() - m_toast->height() - 28);
+    m_toast->move(x, y);
+}
+
+} // namespace pulselab::ui
