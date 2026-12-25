@@ -85,7 +85,7 @@
 
 ## 5. 自动验证与实跑证据
 
-最终 Release 构建与 `scripts\test.cmd`、`scripts\capture.cmd` 的实际结果（2026-12-25）：
+以下为**步骤 05 验收时点**的 Release 构建与 `scripts\test.cmd`、`scripts\capture.cmd` 实际记录（2026-12-25）；后续步骤 06 新增 `tst_processing`，最新六套回归见[信号处理验收](signal-processing.md)与 [README](../README.md)：
 
 - `tst_acquisition` 源码位于 `tests/tst_acquisition.h/.cpp`，使用 `pulselab_domain`、`pulselab_datasource`、`pulselab_services`、`pulselab_storage`、`pulselab_ui` 的真实实现，在隔离临时库/目录运行。**Qt Test 报告 8 passed**（包括 `initTestCase`/`cleanupTestCase`；6 个业务测试方法）：配置校验与存储往返；快照版本/重开/不可变/插入故障回滚；六场景固定种子确定性；速率与缺段；回放拒绝错标/坏数据与暂停恢复；连接页配置、快照冻结、生成/回放操作。失败用例曾实际被捕获并修复，未删除断言规避。
 - 快照用例覆盖：空库→v1→v2，非法配置不写库，临时数据库 `BEFORE INSERT` 触发器注入故障让 v3 的候选插入在事务内失败：应报“配置快照写入失败”、事务回滚、最新仍 v2；移除注入后下一份成功版本是 v3，不留下版本空洞。另验证 v2 重开后 v1/v2 原值仍在，表级改/删被拒。页面用例独立验证从 v1 至 v4：保存、恢复默认/保存、采集中保存新版本，旧冻结副本与运行速率不变。

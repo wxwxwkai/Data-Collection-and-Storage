@@ -1,0 +1,300 @@
+{
+    "algorithm_version": "PulseLab.PPG.Reference/1.0.0",
+    "config": {
+        "filter_method": "MOVING_AVERAGE",
+        "filter_window_samples": 5,
+        "hr_lower_bpm": 50,
+        "hr_upper_bpm": 180,
+        "hr_window_ms": 8000,
+        "sampling_rate_hz": 100
+    },
+    "config_snapshot_id": 1,
+    "config_version_no": 1,
+    "notice": "合成/去标识工程验证样例，不来自真实受测者，不用于医疗诊断。",
+    "sample_id": "signal-processing-reference-v1",
+    "samples": [
+        {
+            "expected_disposition": "VALID",
+            "last_result": {
+                "algorithm_version": "PulseLab.PPG.Reference/1.0.0",
+                "analysis_window": {
+                    "first_sampled_at_utc_ms": 1767225600000,
+                    "first_source_seq": 0,
+                    "last_sampled_at_utc_ms": 1767225607990,
+                    "last_source_seq": 799,
+                    "sample_count": 800
+                },
+                "config_snapshot_id": 1,
+                "config_version_no": 1,
+                "filtered_adc": 1922,
+                "heart_rate": {
+                    "bpm": 72,
+                    "message": "有效心率",
+                    "reason": "NONE",
+                    "status": "VALID"
+                },
+                "quality": {
+                    "ac_rms": 163.63084858390803,
+                    "detected_beats": 10,
+                    "issues": [
+                    ],
+                    "level": "GOOD",
+                    "message": "信号质量良好",
+                    "noise_ratio": 0.19220764513728594,
+                    "rhythm_consistency": 0.9920000000000001,
+                    "score": 91.27091552524374
+                },
+                "raw_adc": 1865,
+                "result_index": 799,
+                "sampled_at_utc_ms": 1767225607990,
+                "source_seq": 799
+            },
+            "nominal_generator_bpm": 72,
+            "origin": "SIMULATED",
+            "processed_source_samples": 800,
+            "requested_source_samples": 800,
+            "sampling_rate_hz": 100,
+            "scenario_key": "NORMAL_REST",
+            "scenario_label": "正常脉搏 · 静息",
+            "seed": "20261225",
+            "synthetic": true
+        },
+        {
+            "expected_disposition": "VALID",
+            "last_result": {
+                "algorithm_version": "PulseLab.PPG.Reference/1.0.0",
+                "analysis_window": {
+                    "first_sampled_at_utc_ms": 1767225600000,
+                    "first_source_seq": 0,
+                    "last_sampled_at_utc_ms": 1767225607990,
+                    "last_source_seq": 799,
+                    "sample_count": 800
+                },
+                "config_snapshot_id": 1,
+                "config_version_no": 1,
+                "filtered_adc": 1870.2,
+                "heart_rate": {
+                    "bpm": 112,
+                    "message": "有效心率",
+                    "reason": "NONE",
+                    "status": "VALID"
+                },
+                "quality": {
+                    "ac_rms": 153.1055303118301,
+                    "detected_beats": 15,
+                    "issues": [
+                    ],
+                    "level": "GOOD",
+                    "message": "信号质量良好",
+                    "noise_ratio": 0.2329731856033187,
+                    "rhythm_consistency": 0.9839999999999999,
+                    "score": 89.1674231298548
+                },
+                "raw_adc": 1863,
+                "result_index": 799,
+                "sampled_at_utc_ms": 1767225607990,
+                "source_seq": 799
+            },
+            "nominal_generator_bpm": 112,
+            "origin": "SIMULATED",
+            "processed_source_samples": 800,
+            "requested_source_samples": 800,
+            "sampling_rate_hz": 100,
+            "scenario_key": "NORMAL_FAST",
+            "scenario_label": "不同心率 · 较快",
+            "seed": "20261225",
+            "synthetic": true
+        },
+        {
+            "expected_disposition": "INVALID",
+            "last_result": {
+                "algorithm_version": "PulseLab.PPG.Reference/1.0.0",
+                "analysis_window": {
+                    "first_sampled_at_utc_ms": 1767225600000,
+                    "first_source_seq": 0,
+                    "last_sampled_at_utc_ms": 1767225607990,
+                    "last_source_seq": 799,
+                    "sample_count": 800
+                },
+                "config_snapshot_id": 1,
+                "config_version_no": 1,
+                "filtered_adc": 1732,
+                "heart_rate": {
+                    "bpm": null,
+                    "message": "高频噪声过大",
+                    "reason": "EXCESSIVE_NOISE",
+                    "status": "INVALID"
+                },
+                "quality": {
+                    "ac_rms": 57.51925433197865,
+                    "detected_beats": 3,
+                    "issues": [
+                        "EXCESSIVE_NOISE",
+                        "RATE_OUT_OF_BOUNDS"
+                    ],
+                    "level": "UNACCEPTABLE",
+                    "message": "高频噪声过大；估计心率超出已配置上下限",
+                    "noise_ratio": 2.0434401497694736,
+                    "rhythm_consistency": 0.9959100204498977,
+                    "score": 29
+                },
+                "raw_adc": 1666,
+                "result_index": 799,
+                "sampled_at_utc_ms": 1767225607990,
+                "source_seq": 799
+            },
+            "nominal_generator_bpm": 74,
+            "origin": "SIMULATED",
+            "processed_source_samples": 800,
+            "requested_source_samples": 800,
+            "sampling_rate_hz": 100,
+            "scenario_key": "POOR_CONTACT",
+            "scenario_label": "接触不良",
+            "seed": "20261225",
+            "synthetic": true
+        },
+        {
+            "expected_disposition": "INVALID",
+            "last_result": {
+                "algorithm_version": "PulseLab.PPG.Reference/1.0.0",
+                "analysis_window": {
+                    "first_sampled_at_utc_ms": 1767225600000,
+                    "first_source_seq": 0,
+                    "last_sampled_at_utc_ms": 1767225607990,
+                    "last_source_seq": 799,
+                    "sample_count": 800
+                },
+                "config_snapshot_id": 1,
+                "config_version_no": 1,
+                "filtered_adc": 2101.6,
+                "heart_rate": {
+                    "bpm": null,
+                    "message": "高频噪声过大",
+                    "reason": "EXCESSIVE_NOISE",
+                    "status": "INVALID"
+                },
+                "quality": {
+                    "ac_rms": 171.1097538265523,
+                    "detected_beats": 11,
+                    "issues": [
+                        "EXCESSIVE_NOISE"
+                    ],
+                    "level": "UNACCEPTABLE",
+                    "message": "高频噪声过大",
+                    "noise_ratio": 1.9983291451769012,
+                    "rhythm_consistency": 0.9689119170984455,
+                    "score": 29
+                },
+                "raw_adc": 1926,
+                "result_index": 799,
+                "sampled_at_utc_ms": 1767225607990,
+                "source_seq": 799
+            },
+            "nominal_generator_bpm": 78,
+            "origin": "SIMULATED",
+            "processed_source_samples": 800,
+            "requested_source_samples": 800,
+            "sampling_rate_hz": 100,
+            "scenario_key": "NOISY",
+            "scenario_label": "高噪声",
+            "seed": "20261225",
+            "synthetic": true
+        },
+        {
+            "expected_disposition": "INVALID",
+            "last_result": {
+                "algorithm_version": "PulseLab.PPG.Reference/1.0.0",
+                "analysis_window": {
+                    "first_sampled_at_utc_ms": 1767225600000,
+                    "first_source_seq": 0,
+                    "last_sampled_at_utc_ms": 1767225607990,
+                    "last_source_seq": 799,
+                    "sample_count": 800
+                },
+                "config_snapshot_id": 1,
+                "config_version_no": 1,
+                "filtered_adc": 2048.6,
+                "heart_rate": {
+                    "bpm": null,
+                    "message": "无有效脉搏信号",
+                    "reason": "NO_SIGNAL",
+                    "status": "INVALID"
+                },
+                "quality": {
+                    "ac_rms": 1.419859727175363,
+                    "detected_beats": 11,
+                    "issues": [
+                        "NO_SIGNAL",
+                        "EXCESSIVE_NOISE",
+                        "IRREGULAR_RHYTHM"
+                    ],
+                    "level": "UNACCEPTABLE",
+                    "message": "无有效脉搏信号；高频噪声过大；节律一致性不足",
+                    "noise_ratio": 2.541755162101207,
+                    "rhythm_consistency": 0.5781922525107603,
+                    "score": 23.423494210258614
+                },
+                "raw_adc": 2045,
+                "result_index": 799,
+                "sampled_at_utc_ms": 1767225607990,
+                "source_seq": 799
+            },
+            "nominal_generator_bpm": 77,
+            "origin": "SIMULATED",
+            "processed_source_samples": 800,
+            "requested_source_samples": 800,
+            "sampling_rate_hz": 100,
+            "scenario_key": "NO_SIGNAL",
+            "scenario_label": "无信号",
+            "seed": "20261225",
+            "synthetic": true
+        },
+        {
+            "expected_disposition": "INVALID",
+            "last_result": {
+                "algorithm_version": "PulseLab.PPG.Reference/1.0.0",
+                "analysis_window": {
+                    "first_sampled_at_utc_ms": 1767225605160,
+                    "first_source_seq": 516,
+                    "last_sampled_at_utc_ms": 1767225607990,
+                    "last_source_seq": 799,
+                    "sample_count": 284
+                },
+                "config_snapshot_id": 1,
+                "config_version_no": 1,
+                "filtered_adc": 1922,
+                "heart_rate": {
+                    "bpm": null,
+                    "message": "数据缺段，等待连续完整窗后重新评估",
+                    "reason": "DATA_GAP",
+                    "status": "INVALID"
+                },
+                "quality": {
+                    "ac_rms": 0,
+                    "detected_beats": 0,
+                    "issues": [
+                        "DATA_GAP"
+                    ],
+                    "level": "UNKNOWN",
+                    "message": "数据缺段，等待连续完整窗后重新评估",
+                    "noise_ratio": 0,
+                    "rhythm_consistency": 0,
+                    "score": 0
+                },
+                "raw_adc": 1865,
+                "result_index": 779,
+                "sampled_at_utc_ms": 1767225607990,
+                "source_seq": 799
+            },
+            "nominal_generator_bpm": 72,
+            "origin": "SIMULATED",
+            "processed_source_samples": 780,
+            "requested_source_samples": 800,
+            "sampling_rate_hz": 100,
+            "scenario_key": "DROPOUTS",
+            "scenario_label": "波形缺段",
+            "seed": "20261225",
+            "synthetic": true
+        }
+    ]
+}

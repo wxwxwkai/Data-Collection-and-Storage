@@ -1468,3 +1468,173 @@ QLabel[role="connNotice"][state="error"] {
     color: #BA514C;
     font-weight: 600;
 }
+
+/* Native workspaces for monitoring, alerts, history and report export. */
+QLabel[role="workspaceMetric"] {
+    background-color: transparent;
+    color: #102A43;
+    font-size: 23px;
+    font-weight: 700;
+}
+
+QDateTimeEdit[workspaceField="true"] {
+    background-color: #F7FAFE;
+    color: #152D4E;
+    border: 1px solid #D9E5F4;
+    border-radius: 10px;
+    padding: 0 8px;
+    min-height: 34px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    selection-background-color: #2E6BFF;
+    selection-color: #FFFFFF;
+}
+
+QDateTimeEdit[workspaceField="true"]:hover {
+    background-color: #FFFFFF;
+    border-color: #BCCFEB;
+}
+
+QDateTimeEdit[workspaceField="true"]:focus {
+    background-color: #FFFFFF;
+    border: 2px solid #5089F7;
+    padding: 0 7px;
+}
+
+QDateTimeEdit[workspaceField="true"]::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 24px;
+    border: none;
+    background-color: transparent;
+}
+
+QDateTimeEdit[workspaceField="true"]::down-arrow {
+    image: url(:/icons/chevron-down.svg);
+    width: 12px;
+    height: 12px;
+}
+
+QDoubleSpinBox[workspaceField="true"] {
+    background-color: #F7FAFE;
+    color: #152D4E;
+    border: 1px solid #D9E5F4;
+    border-radius: 10px;
+    padding: 0 9px;
+    min-height: 34px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    selection-background-color: #2E6BFF;
+    selection-color: #FFFFFF;
+}
+
+QDoubleSpinBox[workspaceField="true"]:hover {
+    background-color: #FFFFFF;
+    border-color: #BCCFEB;
+}
+
+QDoubleSpinBox[workspaceField="true"]:focus {
+    background-color: #FFFFFF;
+    border: 2px solid #5089F7;
+    padding: 0 8px;
+}
+
+QDoubleSpinBox[workspaceField="true"]:disabled {
+    background-color: #F0F4F9;
+    border-color: #E2EAF4;
+    color: #9AAAC0;
+}
+
+QComboBox[workspaceField="true"] QAbstractItemView {
+    background-color: #FFFFFF;
+    color: #213A5C;
+    border: 1px solid #D6E3F4;
+    outline: 0;
+    padding: 4px;
+    selection-background-color: #E6F1FF;
+    selection-color: #1D58CA;
+}
+
+QCheckBox {
+    background-color: transparent;
+    color: #294369;
+    font-size: 12px;
+    spacing: 8px;
+}
+
+QTableWidget[workspaceTable="true"] {
+    background-color: #FFFFFF;
+    alternate-background-color: #F8FBFF;
+    color: #213A5C;
+    border: none;
+    gridline-color: transparent;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 12px;
+    selection-background-color: #EAF3FF;
+    selection-color: #173E76;
+    outline: 0;
+}
+
+QTableWidget[workspaceTable="true"]::item {
+    border-bottom: 1px solid #EDF2F8;
+    padding: 4px 5px;
+}
+
+QHeaderView {
+    background-color: #F1F6FD;
+    border: none;
+}
+
+QHeaderView::section {
+    background-color: #F1F6FD;
+    color: #58718E;
+    border: none;
+    border-bottom: 1px solid #DCE8F4;
+    padding: 7px 5px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QTableCornerButton::section {
+    background-color: #F1F6FD;
+    border: none;
+    border-bottom: 1px solid #DCE8F4;
+}
+
+QListWidget#reportRecentList {
+    background-color: #F8FBFF;
+    color: #294369;
+    border: 1px solid #E1EBF5;
+    border-radius: 10px;
+    padding: 5px 8px;
+    outline: 0;
+    font-size: 12px;
+}
+
+QLineEdit[authField="true"][workspaceField="true"] {
+    background-color: #F7FAFE;
+    color: #152D4E;
+    border: 1px solid #D9E5F4;
+    border-radius: 10px;
+    padding: 0 10px;
+    min-height: 34px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    selection-background-color: #2E6BFF;
+    selection-color: #FFFFFF;
+}
+
+QLineEdit[authField="true"][workspaceField="true"]:hover {
+    background-color: #FFFFFF;
+    border-color: #BCCFEB;
+}
+
+QLineEdit[authField="true"][workspaceField="true"]:focus {
+    background-color: #FFFFFF;
+    border: 2px solid #5089F7;
+    padding: 0 9px;
+}

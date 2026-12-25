@@ -1,5 +1,7 @@
 #include "services/auth_service.h"
 #include "services/acquisition_service.h"
+#include "services/monitoring_analytics.h"
+#include "services/monitoring_service.h"
 #include "services/subject_device_service.h"
 #include "storage/database.h"
 #include "ui/application_controller.h"
@@ -34,7 +36,12 @@ int main(int argc, char *argv[])
     pulselab::services::AuthService auth(*database);
     pulselab::services::SubjectDeviceService directory(*database);
     pulselab::services::AcquisitionService acquisition(*database);
-    pulselab::ui::ApplicationController controller(auth, &directory, &acquisition);
+    pulselab::services::MonitoringService monitoring(*database);
+    pulselab::services::AlertService alerts(*database);
+    pulselab::services::HistoryService history(*database);
+    pulselab::services::ReportService reports(*database);
+    pulselab::ui::ApplicationController controller(auth, &directory, &acquisition,
+                                                   &monitoring, &alerts, &history, &reports);
     controller.start();
     return app.exec();
 }

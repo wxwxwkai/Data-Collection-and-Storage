@@ -2,6 +2,7 @@
 
 #include "ui/pages/alerts_page.h"
 #include "ui/pages/connection_page.h"
+#include "ui/pages/workspaces.h"
 #include "ui/pages/history_page.h"
 #include "ui/pages/monitoring_page.h"
 #include "ui/pages/report_page.h"
@@ -64,6 +65,10 @@ protected:
 
 MainWindow::MainWindow(services::SubjectDeviceService *directory,
                        services::AcquisitionService *acquisition,
+                       services::MonitoringService *monitoring,
+                       services::AlertService *alerts,
+                       services::HistoryService *history,
+                       services::ReportService *reports,
                        QWidget *parent)
     : QMainWindow(parent)
 {
@@ -95,13 +100,27 @@ MainWindow::MainWindow(services::SubjectDeviceService *directory,
     PreviewPage *connectionPage = acquisition && directory
         ? static_cast<PreviewPage *>(new ConnectionPage(*acquisition, *directory, m_stack))
         : static_cast<PreviewPage *>(new ConnectionPage(m_stack));
+    PreviewPage *monitoringPage = monitoring && acquisition && alerts && directory
+        ? static_cast<PreviewPage *>(new MonitoringWorkspace(*monitoring, *acquisition, *alerts, *directory, m_stack))
+        : static_cast<PreviewPage *>(new MonitoringPage(m_stack));
+    PreviewPage *alertsPage = alerts
+        ? static_cast<PreviewPage *>(new AlertsWorkspace(*alerts, m_stack))
+        : static_cast<PreviewPage *>(new AlertsPage(m_stack));
+    PreviewPage *historyPage = history && directory
+        ? static_cast<PreviewPage *>(new HistoryWorkspace(*history, *directory, m_stack))
+        : static_cast<PreviewPage *>(new HistoryPage(m_stack));
+    PreviewPage *reportPage = reports && directory
+        ? static_cast<PreviewPage *>(new ReportWorkspace(*reports, *directory, m_stack))
+        : static_cast<PreviewPage *>(new ReportPage(m_stack));
+    m_alerts = dynamic_cast<AlertsWorkspace *>(alertsPage);
+    m_reports = dynamic_cast<ReportWorkspace *>(reportPage);
     const QVector<PreviewPage *> pages = {
         subjectPage,
         connectionPage,
-        new MonitoringPage(m_stack),
-        new AlertsPage(m_stack),
-        new HistoryPage(m_stack),
-        new ReportPage(m_stack)
+        monitoringPage,
+        alertsPage,
+        historyPage,
+        reportPage
     };
     for (PreviewPage *page : pages) {
         m_pages.push_back(page);
@@ -145,6 +164,8 @@ QStringList MainWindow::pageTitles() const
 void MainWindow::setAccountBadge(const QString &nickname, const QString &roleLabel)
 {
     m_sidebar->setUserProfile(nickname, roleLabel);
+    if (m_alerts) m_alerts->setOperatorLabel(nickname);
+    if (m_reports) m_reports->setOperatorLabel(nickname);
 }
 
 void MainWindow::navigateTo(int index)

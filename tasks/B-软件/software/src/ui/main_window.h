@@ -10,12 +10,18 @@ class QTimer;
 
 namespace pulselab::services {
 class AcquisitionService;
+class AlertService;
+class HistoryService;
+class MonitoringService;
+class ReportService;
 class SubjectDeviceService;
 }
 
 namespace pulselab::ui {
 
 class PreviewPage;
+class AlertsWorkspace;
+class ReportWorkspace;
 class Sidebar;
 
 // The single native shell. It owns the sidebar, the six preview pages, and a
@@ -28,6 +34,10 @@ public:
     // Without it the no-database preview remains available to isolated tests.
     explicit MainWindow(services::SubjectDeviceService *directory = nullptr,
                         services::AcquisitionService *acquisition = nullptr,
+                        services::MonitoringService *monitoring = nullptr,
+                        services::AlertService *alerts = nullptr,
+                        services::HistoryService *history = nullptr,
+                        services::ReportService *reports = nullptr,
                         QWidget *parent = nullptr);
 
     int currentPageIndex() const;
@@ -53,6 +63,8 @@ private:
     QVector<PreviewPage *> m_pages;
     QLabel *m_toast = nullptr;
     QTimer *m_toastTimer = nullptr;
+    AlertsWorkspace *m_alerts = nullptr;
+    ReportWorkspace *m_reports = nullptr;
 };
 
 } // namespace pulselab::ui

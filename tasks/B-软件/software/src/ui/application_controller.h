@@ -11,6 +11,10 @@
 
 namespace pulselab::services {
 class AcquisitionService;
+class AlertService;
+class HistoryService;
+class MonitoringService;
+class ReportService;
 class SubjectDeviceService;
 }
 
@@ -27,6 +31,10 @@ public:
     explicit ApplicationController(services::AuthService &auth,
                                    services::SubjectDeviceService *directory = nullptr,
                                    services::AcquisitionService *acquisition = nullptr,
+                                   services::MonitoringService *monitoring = nullptr,
+                                   services::AlertService *alerts = nullptr,
+                                   services::HistoryService *history = nullptr,
+                                   services::ReportService *reports = nullptr,
                                    QObject *parent = nullptr);
     ~ApplicationController() override;
 
@@ -53,6 +61,10 @@ private:
     services::AuthService &m_auth;
     services::SubjectDeviceService *m_directory = nullptr;
     services::AcquisitionService *m_acquisition = nullptr;
+    services::MonitoringService *m_monitoring = nullptr;
+    services::AlertService *m_alerts = nullptr;
+    services::HistoryService *m_history = nullptr;
+    services::ReportService *m_reports = nullptr;
     QPointer<LoginWindow> m_loginWindow;
     QPointer<MainWindow> m_mainWindow;
     QPointer<AccountSettingsDialog> m_accountSettingsDialog;

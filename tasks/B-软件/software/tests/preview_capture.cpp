@@ -1,5 +1,7 @@
 #include "services/acquisition_service.h"
 #include "services/auth_service.h"
+#include "services/monitoring_analytics.h"
+#include "services/monitoring_service.h"
 #include "services/subject_device_service.h"
 #include "storage/database.h"
 #include "storage/storage_paths.h"
@@ -10,13 +12,16 @@
 #include "ui/widgets/sidebar.h"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDialog>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QDateTime>
+#include <QDateTimeEdit>
 #include <QDir>
 #include <QEventLoop>
 #include <QFileInfo>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QStackedWidget>
@@ -160,7 +165,30 @@ int main(int argc, char *argv[])
             return true;
         };
 
-        pulselab::ui::ApplicationController controller(auth, &directory, &acquisition);
+        pulselab::services::MonitoringService monitoring(*database);
+        pulselab::services::AlertService alerts(*database);
+        pulselab::services::HistoryService history(*database);
+        pulselab::services::ReportService reports(*database);
+        pulselab::storage::AlertRule seededRule;
+        QString seedError;
+        if (!alerts.saveRule(60.0, 95.0, 1000, 5000, true,
+                             QStringLiteral("截图演示：心率偏快教学观察"),
+                             &seededRule, &seedError)) {
+            QTextStream(stderr) << "Cannot prepare capture alert rule: " << seedError << '\n';
+            QDir(authRoot).removeRecursively();
+            return 15;
+        }
+        const QString proofRoot = QDir(QCoreApplication::applicationDirPath())
+                                      .absoluteFilePath(QStringLiteral("../../capture-report-proof"));
+        QDir(proofRoot).removeRecursively();
+        if (!QDir().mkpath(proofRoot)) {
+            QTextStream(stderr) << "Cannot create capture export directory: " << proofRoot << '\n';
+            QDir(authRoot).removeRecursively();
+            return 16;
+        }
+        const QString proofDisplayRoot = QDir(proofRoot).canonicalPath();
+        pulselab::ui::ApplicationController controller(
+            auth, &directory, &acquisition, &monitoring, &alerts, &history, &reports);
         controller.start();
         pulselab::ui::LoginWindow *login = controller.loginWindow();
         login->resize(1180, 760);
@@ -203,10 +231,109 @@ int main(int argc, char *argv[])
                 sessionStart->click();
                 settle(3600);
             }
+            if (page == 2) {
+                auto *scenario = window->findChild<QComboBox *>(
+                    QStringLiteral("monitoringScenarioCombo"));
+                auto *monitorStart = window->findChild<QPushButton *>(
+                    QStringLiteral("monitoringStartButton"));
+                if (!scenario || !monitorStart
+                    || scenario->findData(QStringLiteral("NORMAL_FAST")) < 0) {
+                    QTextStream(stderr) << "Cannot start the live simulated monitoring preview.\n";
+                    return 17;
+                }
+                scenario->setCurrentIndex(scenario->findData(QStringLiteral("NORMAL_FAST")));
+                monitorStart->click();
+                settle(11200);
+            }
+            if (page == 3) {
+                auto *refresh = window->findChild<QPushButton *>(
+                    QStringLiteral("alertRefreshButton"));
+                if (!refresh) {
+                    QTextStream(stderr) << "Cannot refresh the alert workspace.\n";
+                    return 18;
+                }
+                refresh->click();
+                settle(220);
+            }
+            if (page == 4) {
+                auto *query = window->findChild<QPushButton *>(
+                    QStringLiteral("historyQueryButton"));
+                auto *bucket = window->findChild<QComboBox *>(
+                    QStringLiteral("historyBucketCombo"));
+                auto *from = window->findChild<QDateTimeEdit *>(
+                    QStringLiteral("historyFromEdit"));
+                auto *to = window->findChild<QDateTimeEdit *>(
+                    QStringLiteral("historyToEdit"));
+                auto *message = window->findChild<QLabel *>(
+                    QStringLiteral("historyMessage"));
+                if (!query || !bucket || !from || !to || !message
+                    || bucket->findData(qint64(1000)) < 0) {
+                    QTextStream(stderr) << "Cannot query the history workspace.\n";
+                    return 19;
+                }
+                const QDateTime now = QDateTime::currentDateTime();
+                from->setDateTime(now.addSecs(-15));
+                to->setDateTime(now.addSecs(5));
+                bucket->setCurrentIndex(bucket->findData(qint64(1000)));
+                query->click();
+                settle(220);
+                if (!message->text().contains(QStringLiteral("已从 SQLite 已落库结果查询"))) {
+                    QTextStream(stderr) << "History capture query failed: "
+                                        << message->text() << '\n';
+                    return 24;
+                }
+            }
+            if (page == 5) {
+                auto *exportDir = window->findChild<QLineEdit *>(
+                    QStringLiteral("reportExportDirEdit"));
+                auto *format = window->findChild<QComboBox *>(
+                    QStringLiteral("reportFormatCombo"));
+                auto *exportButton = window->findChild<QPushButton *>(
+                    QStringLiteral("reportExportButton"));
+                auto *message = window->findChild<QLabel *>(
+                    QStringLiteral("reportMessageLabel"));
+                if (!exportDir || !format || !exportButton || !message) {
+                    QTextStream(stderr) << "Cannot export the report preview.\n";
+                    return 20;
+                }
+                exportDir->setText(QDir::toNativeSeparators(proofDisplayRoot));
+                exportButton->click();
+                settle(260);
+                format->setCurrentIndex(format->findData(QStringLiteral("CSV")));
+                settle(80);
+                exportButton->click();
+                settle(300);
+                const QStringList exported = QDir(proofRoot).entryList(
+                    QDir::Files | QDir::Readable, QDir::Name);
+                if (!message->text().contains(QStringLiteral("导出成功")) || exported.size() < 2
+                    || !(exported.filter(QStringLiteral(".pdf"), Qt::CaseInsensitive).size() == 1
+                         && exported.filter(QStringLiteral(".csv"), Qt::CaseInsensitive).size() == 1)) {
+                    QTextStream(stderr) << "Capture export verification failed: "
+                                        << message->text() << '\n';
+                    return 21;
+                }
+                QTextStream(stdout) << "Capture exports: "
+                                    << QDir::toNativeSeparators(proofRoot) << '\n';
+            }
             if (!savePreview(*window, files.at(page))) {
                 return 3;
             }
-            if (sessionStart) {
+            if (page == 2) {
+                auto *monitorStop = window->findChild<QPushButton *>(
+                    QStringLiteral("monitoringStopButton"));
+                if (!monitorStop) {
+                    QTextStream(stderr) << "Cannot find the monitoring stop button.\n";
+                    return 22;
+                }
+                monitorStop->click();
+                for (int wait = 0; wait < 120 && monitoring.monitoringActive(); ++wait) {
+                    settle(100);
+                }
+                if (monitoring.monitoringActive()) {
+                    QTextStream(stderr) << "Monitoring did not stop after capture.\n";
+                    return 23;
+                }
+            } else if (sessionStart) {
                 auto *sessionStop = window->findChild<QPushButton *>(
                     QStringLiteral("sourceStopButton"));
                 if (sessionStop) {

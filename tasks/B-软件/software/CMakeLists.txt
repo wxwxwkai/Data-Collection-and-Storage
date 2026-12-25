@@ -80,6 +80,8 @@ set_target_properties(pulselab_datasource PROPERTIES AUTOMOC OFF)
 qt_add_library(pulselab_processing STATIC
     src/processing/signal_processing.h
     src/processing/signal_processing.cpp
+    src/processing/signal_processor.h
+    src/processing/signal_processor.cpp
 )
 target_link_libraries(pulselab_processing PUBLIC pulselab_domain Qt6::Core)
 
@@ -94,9 +96,13 @@ qt_add_library(pulselab_services STATIC
     src/services/subject_device_service.cpp
     src/services/acquisition_service.h
     src/services/acquisition_service.cpp
+    src/services/monitoring_service.h
+    src/services/monitoring_service.cpp
+    src/services/monitoring_analytics.h
+    src/services/monitoring_analytics.cpp
 )
 target_link_libraries(pulselab_services PUBLIC
-    pulselab_domain pulselab_storage pulselab_datasource pulselab_processing Qt6::Core
+    pulselab_domain pulselab_storage pulselab_datasource pulselab_processing Qt6::Core Qt6::Gui
 )
 
 # ---------------------------------------------------------------------------
@@ -136,6 +142,9 @@ qt_add_library(pulselab_ui STATIC
     src/ui/pages/subject_device_directory.cpp
     src/ui/pages/connection_page.h
     src/ui/pages/connection_page.cpp
+    src/ui/pages/workspaces.h
+    src/ui/pages/monitoring_alerts_workspaces.cpp
+    src/ui/pages/operations_workspaces.cpp
     src/ui/pages/monitoring_page.h
     src/ui/pages/monitoring_page.cpp
     src/ui/pages/alerts_page.h
@@ -152,7 +161,7 @@ target_include_directories(pulselab_ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/
 # generated explicitly with Qt 6.8.3 from the headers and checked in.
 set_target_properties(pulselab_ui PROPERTIES AUTOMOC OFF)
 target_link_libraries(pulselab_ui PUBLIC
-    pulselab_domain Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg Qt6::PrintSupport Qt6::Sql
+    pulselab_domain pulselab_services Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg Qt6::PrintSupport Qt6::Sql
 )
 
 qt_add_executable(PulseLab WIN32
@@ -241,6 +250,21 @@ if(BUILD_TESTING)
         TIMEOUT 120
     )
 
+    qt_add_executable(tst_processing
+        tests/tst_processing.cpp
+        tests/tst_processing.h
+        tests/tst_processing_moc.cpp
+    )
+    set_target_properties(tst_processing PROPERTIES AUTOMOC OFF)
+    target_link_libraries(tst_processing PRIVATE
+        pulselab_processing pulselab_datasource Qt6::Test Qt6::Core
+    )
+    target_include_directories(tst_processing PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    add_test(NAME pulse_processing COMMAND tst_processing)
+    set_tests_properties(pulse_processing PROPERTIES
+        TIMEOUT 120
+    )
+
     qt_add_executable(tst_storage
         tests/tst_storage.h
         tests/tst_storage.cpp
@@ -267,5 +291,14 @@ if(BUILD_TESTING)
     )
     target_link_libraries(pulse_preview_capture PRIVATE
         pulselab_ui pulselab_services Qt6::Widgets Qt6::Gui
+    )
+
+    # Developer utility: emits deterministic algorithm-reference results for
+    # the synthetic source scenarios. It does not open a device or UI.
+    qt_add_executable(pulselab_signal_reference
+        tools/signal_reference.cpp
+    )
+    target_link_libraries(pulselab_signal_reference PRIVATE
+        pulselab_processing pulselab_datasource Qt6::Core
     )
 endif()
