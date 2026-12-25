@@ -66,6 +66,20 @@ bool prepareQuery(QSqlQuery &query, const QString &sql,
     return true;
 }
 
+qint64 insertWithoutTransaction(Database &database, const QString &sql,
+                                const QVector<QVariant> &values, StorageError *error,
+                                const QString &context)
+{
+    QSqlQuery query(database.connection());
+    if (!prepareQuery(query, sql, values, error, context) || !query.exec()) {
+        if (error && !error->isError()) {
+            setQueryError(error, query, context);
+        }
+        return -1;
+    }
+    return query.lastInsertId().toLongLong();
+}
+
 qint64 insertOne(Database &database, const QString &sql, const QVector<QVariant> &values,
                  StorageError *error, const QString &context)
 {
@@ -73,17 +87,10 @@ qint64 insertOne(Database &database, const QString &sql, const QVector<QVariant>
     if (!database.beginImmediate(error)) {
         return -1;
     }
-    qint64 id = -1;
-    {
-        QSqlQuery query(database.connection());
-        if (!prepareQuery(query, sql, values, error, context) || !query.exec()) {
-            if (error && !error->isError()) {
-                setQueryError(error, query, context);
-            }
-            database.rollback();
-            return -1;
-        }
-        id = query.lastInsertId().toLongLong();
+    const qint64 id = insertWithoutTransaction(database, sql, values, error, context);
+    if (id < 0) {
+        database.rollback();
+        return -1;
     }
     if (!database.commit(error)) {
         database.rollback();
@@ -416,6 +423,49 @@ std::optional<ConfigSnapshot> StorageRepository::latestConfigSnapshot(StorageErr
         return std::nullopt;
     }
     return query.next() ? std::optional<ConfigSnapshot>(readConfigSnapshot(query)) : std::nullopt;
+}
+
+qint64 StorageRepository::insertNextConfigSnapshot(const ConfigSnapshot &snapshot,
+                                                   qint64 *assignedVersionNo,
+                                                   StorageError *error)
+{
+    clearError(error);
+    if (assignedVersionNo) {
+        *assignedVersionNo = 0;
+    }
+    if (!m_database.beginImmediate(error)) {
+        return -1;
+    }
+    qint64 nextVersion = 0;
+    {
+        QSqlQuery query(m_database.connection());
+        if (!query.exec(QStringLiteral(
+                "SELECT COALESCE(MAX(version_no), 0) + 1 FROM config_snapshots"))
+            || !query.next()) {
+            setQueryError(error, query, QStringLiteral("allocate config snapshot version"));
+            m_database.rollback();
+            return -1;
+        }
+        nextVersion = query.value(0).toLongLong();
+    }
+    const qint64 id = insertWithoutTransaction(m_database,
+        QStringLiteral("INSERT INTO config_snapshots(version_no, created_at_utc_ms, sampling_rate_hz, filter_method, filter_params_json, hr_window_ms, hr_params_json, note) VALUES(?, ?, ?, ?, ?, ?, ?, ?)"),
+        {nextVersion, snapshot.createdAtUtcMs, snapshot.samplingRateHz,
+         snapshot.filterMethod, snapshot.filterParamsJson, snapshot.hrWindowMs,
+         snapshot.hrParamsJson, nullableText(snapshot.note)},
+        error, QStringLiteral("insert config snapshot"));
+    if (id < 0) {
+        m_database.rollback();
+        return -1;
+    }
+    if (!m_database.commit(error)) {
+        m_database.rollback();
+        return -1;
+    }
+    if (assignedVersionNo) {
+        *assignedVersionNo = nextVersion;
+    }
+    return id;
 }
 
 // ------------------------------------------------------------- alert rules --

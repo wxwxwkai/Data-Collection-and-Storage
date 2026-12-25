@@ -2,10 +2,10 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档编号 / 版本 | SW-DATA-001 / v1.3（v4：步骤 03 模式 + 本机账号与账户设置资料 + 步骤 04 目录更新） |
+| 文档编号 / 版本 | SW-DATA-001 / v1.4（v4：步骤 03 模式 + 本机账号/资料 + 步骤 04 目录更新 + 步骤 05 的配置写入口径；无新模式变更） |
 | 日期 | 2026-12-25 |
-| 依据 | B-SW-v0.7、[架构设计](architecture.md)、[本地账号注册、登录与账户设置](authentication.md)、[受测者与设备目录](subject-device-directory.md)、[存储层实现说明](storage.md)、课程任务书 |
-| 状态 | **模式版本 4：`0001_initial_schema.sql` 的 14 张教学表 + `0002_local_accounts.sql` 与 `0003_account_profile.sql` 的 `app_users`（共 15 张、17 个显式索引、4 个内嵌迁移）；`tst_storage`、`tst_auth` 与 `tst_directory` 已验证，SQLite 3.49.1** |
+| 依据 | B-SW-v0.8、[架构设计](architecture.md)、[配置、模拟数据源与合成回放](synthetic-acquisition.md)、[本地账号注册、登录与账户设置](authentication.md)、[受测者与设备目录](subject-device-directory.md)、[存储层实现说明](storage.md)、课程任务书 |
+| 状态 | **模式版本 4：`0001_initial_schema.sql` 的 14 张教学表 + `0002_local_accounts.sql` 与 `0003_account_profile.sql` 的 `app_users`（共 15 张、17 个显式索引、4 个内嵌迁移）；步骤 05 复用 `config_snapshots`，不增表/索引/迁移；`tst_storage`、`tst_auth`、`tst_directory` 与 `tst_acquisition` 已验证，SQLite 3.49.1** |
 
 本文件是实际模式的字段解释，[`db/0001_initial_schema.sql`](../db/0001_initial_schema.sql)、[`db/0002_local_accounts.sql`](../db/0002_local_accounts.sql)、[`db/0003_account_profile.sql`](../db/0003_account_profile.sql) 与 [`db/0004_subject_directory_update.sql`](../db/0004_subject_directory_update.sql) 是可执行依据；若说明与 DDL 有疑义以已测试的 DDL/触发器为准并应修订文档。v1 曾有 14 张表（含 `schema_migrations`），均为 `STRICT`；成员增补登录时追加 v2 的 `app_users`，随后账户设置要求追加 v3 的昵称、可选手机号字段及唯一部分索引，现在共 15 张表。v4 不增表或索引；它只重建 `trg_subjects_update_guard`，使受测者教学假名可修改而仍保留主键、创建时间和禁止删除。后续模式变更必须追加新迁移并同步更新本文件、架构和需求追踪表，不修改已应用脚本或删库掩盖升级。真实校准/串口字段只冻结通用外壳，业务值/算法参数不在此猜造。
 
@@ -97,14 +97,14 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | `id` | INTEGER | 主键 | 配置快照标识；被事实引用后禁改禁删 |
 | `version_no` | INTEGER | 非空 | `UNIQUE`，`CHECK (version_no >= 1)`，递增显示版本 |
 | `created_at_utc_ms` | INTEGER | 非空 | 保存版本时间 |
-| `sampling_rate_hz` | INTEGER | 非空 | `CHECK > 0`；还须由服务按数据源能力/支持集合验证，不能仅因数据库接受就认为硬件可执行 |
-| `filter_method` | TEXT | 非空 | 算法注册表中的方法代码，去空白非空；具体方法集合在步骤 06 固定，不在此猜造 |
-| `filter_params_json` | TEXT | 非空 | 数据库强制为 JSON 对象（`json_valid` 且 `json_type='object'`）；无参数用 `{}`，键/值/单位由步骤 06 算法注册表校验 |
-| `hr_window_ms` | INTEGER | 非空 | 心率估计窗口时长，`CHECK > 0` |
-| `hr_params_json` | TEXT | 非空 | 数据库强制为 JSON 对象；可包含算法实际采用的最小/最大心率和不应期等，**实际键、值域和单位由步骤 06 固定**，未支持键由服务拒绝 |
+| `sampling_rate_hz` | INTEGER | 非空 | `CHECK > 0`；步骤 05 服务/业务模型只允许整数 25–250 Hz（默认 100 Hz）用于合成源，不代表真实硬件能力 |
+| `filter_method` | TEXT | 非空 | 步骤 05 允许注册键 `NONE`（无滤波）、`MOVING_AVERAGE`（移动平均，默认）、`MOVING_MEDIAN`（移动中值）；只保存配置，尚未执行滤波，真实数据支持范围待步骤 06 定型 |
+| `filter_params_json` | TEXT | 非空 | 数据库强制 JSON 对象；步骤 05 只写 `window_samples`：`NONE` 固定 1，平均/中值窗口为 3–51 的奇数（默认 5）；服务拒绝未知键、非整数和越界，算法执行与质量评估在步骤 06 |
+| `hr_window_ms` | INTEGER | 非空 | 心率估计窗口时长，数据库 `CHECK > 0`；步骤 05 模型允许 4000–30000 ms（默认 8000 ms）；尚未计算心率 |
+| `hr_params_json` | TEXT | 非空 | 数据库强制 JSON 对象；步骤 05 只写 `min_bpm`/`max_bpm`（各 30–240、上限至少高于下限 20，默认 50/180）；服务拒绝未知键/越界，**这些是配置边界而非已产生心率结果** |
 | `note` | TEXT | 可空 | 教学版本备注，不含可识别个人信息 |
 
-配置只追加新版本；实际触发器 `trg_config_snapshots_no_update/no_delete` 对整表禁改删。`version_no` 正且唯一，`sampling_rate_hz`/`hr_window_ms` 正，方法非空白；版本号分配/支持范围由步骤 05 服务负责。会话启动时选定 `config_snapshot_id`，运行中若要改参数必须先停止；步骤 05/06 还需保存所选方法和参数模式版本，避免旧快照被重新解释。
+配置只追加新版本；实际触发器 `trg_config_snapshots_no_update/no_delete` 对整表禁改删。`version_no` 正且唯一，`sampling_rate_hz`/`hr_window_ms` 正，方法非空白。步骤 05 的 `AcquisitionService::saveConfig` 将业务校验后的配置在单个即时事务中交给 `StorageRepository::insertNextConfigSnapshot`，`version_no` 取当前最大值 +1 后插入，失败回滚且不占号；重开读取最大版本。模拟会话启动把已存快照复制为内存冻结副本，运行中可保存新版本，但只供下次新会话使用，不重释当前会话。步骤 05 不插入 `sessions`/`raw_samples`；后续步骤 07 才把会话与处理结果的 `config_snapshot_id` 持久绑定，步骤 06 需固定实际算法支持集合与版本。
 
 ### 3.5 `alert_rules`（版本化的教学告警规则）
 
@@ -281,9 +281,9 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 
 | 编号 | 不变量 | 步骤 03 起的验证方向 |
 |---|---|---|
-| DI-01 | 原始 ADC 为整数，来源/模式由会话继承，回放不被改标 | 插入/查询各来源组合，检查报告文字与原始值不变 |
+| DI-01 | 原始 ADC 为整数，来源/模式由会话继承，回放不被改标 | 存储约束正反例；步骤 05 内存源校验 rawAdc 0–4095、回放读入仍为 SIMULATED/REPLAY，未落库 |
 | DI-02 | 有效心率不为空且指向原始窗口、配置、算法版本；无效心率为空 | 约束正反例、跨会话窗口拒绝、预留结果无值 |
-| DI-03 | 每个会话使用一个冻结配置；新保存不修改旧版本 | 快照不可变、版本递增、运行中改参被拒并提示停止 |
+| DI-03 | 每个会话使用一个冻结配置；新保存不修改旧版本 | 存储快照禁改删、单事务版本递增/失败回滚、重开读取、运行中保存新版本不替换会话冻结副本 |
 | DI-04 | 告警只能引用有效结果和当时规则版本；确认不删除/改写触发 | 阈值变更后旧告警保留原值；重复/并发触发与确认幂等 |
 | DI-05 | 缺口有记录，图表断线，不插值成真实样本 | 合成丢包/回放缺段/中断测试，检查明细、趋势和导出 |
 | DI-06 | SQLite 是统计/告警/导出事实来源，环形缓存的淘汰不影响它们 | 超过缓冲容量、重启后历史与告警仍在 |
@@ -291,7 +291,7 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | DI-08 | 备份可恢复为同一完整事实集；恢复校验不通过时拒绝启动写入 | 步骤 03 的备份→破坏/隔离→恢复→查询/校验用例 |
 | DI-09 | 真实设备无数据不显示在线/已校准；校准/串口不猜 | 空库和断连 UI 测试；步骤 12 逐项对照 A 冻结文档 |
 
-截至步骤 03，数据库结构、迁移、仓储关键往返、约束拒绝、批次回滚、告警/确认留痕、索引计划以及备份恢复/拒绝篡改已在自动测试验证，详见 [存储层实现说明](storage.md) 第 8 节。DI-01–DI-09 中涉及真实采集、算法、质量门槛、规则持续/冷却、历史聚合、报告与 UI 的部分仍按后续步骤实现；本字典不把尚未产生的运行证据写成已完成。
+截至步骤 03，数据库结构、迁移、仓储关键往返、约束拒绝、批次回滚、告警/确认留痕、索引计划以及备份恢复/拒绝篡改已在自动测试验证，详见 [存储层实现说明](storage.md) 第 8 节。步骤 05 已由 `tst_acquisition` 验证：配置模型边界与规范化 JSON、三个持久版本及临时触发器注入数据库插入失败后的回滚/版本号不跳号、重开数据库恢复最新版本、运行中新增版本不改当前冻结副本，以及合成与回放的内存批次/时序/缺口；详见 [配置、模拟数据源与合成回放](synthetic-acquisition.md)。模式 v4 未增加模拟原始批次表：步骤 05 **不写会话、原始样本或处理结果**，因此这里不将内存/预览计数当作持久业务事实。DI-01–DI-09 中涉及真实采集、实际算法、质量门槛、规则持续/冷却、历史聚合、报告落库与 UI 的部分仍按后续步骤实现；本字典不把尚未产生的运行证据写成已完成。
 
 ## 8. `app_users`（模式 v3 起：本机应用账号与可选资料）
 

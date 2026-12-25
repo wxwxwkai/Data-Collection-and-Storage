@@ -39,6 +39,14 @@ public:
                          StorageError *error = nullptr);
 
     qint64 insertConfigSnapshot(const ConfigSnapshot &snapshot, StorageError *error = nullptr);
+    /**
+     * Atomically appends the snapshot after the current highest version.
+     * `snapshot.versionNo` is ignored; the assigned version is written through
+     * `assignedVersionNo` after a successful commit.
+     */
+    qint64 insertNextConfigSnapshot(const ConfigSnapshot &snapshot,
+                                    qint64 *assignedVersionNo = nullptr,
+                                    StorageError *error = nullptr);
     std::optional<ConfigSnapshot> configSnapshot(qint64 id, StorageError *error = nullptr) const;
     std::optional<ConfigSnapshot> latestConfigSnapshot(StorageError *error = nullptr) const;
 

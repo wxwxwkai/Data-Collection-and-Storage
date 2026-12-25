@@ -1,3 +1,4 @@
+#include "services/acquisition_service.h"
 #include "services/auth_service.h"
 #include "services/subject_device_service.h"
 #include "storage/database.h"
@@ -138,6 +139,16 @@ int main(int argc, char *argv[])
             QDir(authRoot).removeRecursively();
             return 12;
         }
+        pulselab::services::AcquisitionService acquisition(*database);
+        const auto savedConfig = acquisition.saveConfig(
+            pulselab::domain::defaultAcquisitionConfig(), seedTime - 5000,
+            QStringLiteral("截图用模拟采集配置"));
+        if (!savedConfig.ok) {
+            QTextStream(stderr) << "Cannot prepare capture configuration: "
+                                << savedConfig.message << '\n';
+            QDir(authRoot).removeRecursively();
+            return 13;
+        }
         auto savePreview = [&outputDir](QWidget &widget, const QString &name) {
             const QPixmap shot = widget.grab();
             const QString path = QDir(outputDir).absoluteFilePath(name);
@@ -149,7 +160,7 @@ int main(int argc, char *argv[])
             return true;
         };
 
-        pulselab::ui::ApplicationController controller(auth, &directory);
+        pulselab::ui::ApplicationController controller(auth, &directory, &acquisition);
         controller.start();
         pulselab::ui::LoginWindow *login = controller.loginWindow();
         login->resize(1180, 760);
@@ -182,8 +193,26 @@ int main(int argc, char *argv[])
         for (int page = 0; page < window->pageCount() && page < files.size(); ++page) {
             window->navigateTo(page);
             settle(180);
+            QPushButton *sessionStart = nullptr;
+            if (page == 1) {
+                sessionStart = window->findChild<QPushButton *>(QStringLiteral("sourceStartButton"));
+                if (!sessionStart) {
+                    QTextStream(stderr) << "Cannot find the simulated session start button.\n";
+                    return 14;
+                }
+                sessionStart->click();
+                settle(3600);
+            }
             if (!savePreview(*window, files.at(page))) {
                 return 3;
+            }
+            if (sessionStart) {
+                auto *sessionStop = window->findChild<QPushButton *>(
+                    QStringLiteral("sourceStopButton"));
+                if (sessionStop) {
+                    sessionStop->click();
+                }
+                settle(100);
             }
         }
 

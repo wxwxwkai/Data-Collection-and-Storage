@@ -20,10 +20,12 @@ QString roleLabel(services::AccountRole role)
 
 ApplicationController::ApplicationController(services::AuthService &auth,
                                            services::SubjectDeviceService *directory,
+                                           services::AcquisitionService *acquisition,
                                            QObject *parent)
     : QObject(parent)
     , m_auth(auth)
     , m_directory(directory)
+    , m_acquisition(acquisition)
     , m_loginWindow(new LoginWindow(auth))
 {
     connect(m_loginWindow.data(), &LoginWindow::authenticated,
@@ -69,7 +71,7 @@ void ApplicationController::handleAuthenticated(services::AccountRole role,
     m_activeLoginId = profile->loginId;
     m_activeNickname = profile->nickname;
 
-    auto *mainWindow = new MainWindow(m_directory);
+    auto *mainWindow = new MainWindow(m_directory, m_acquisition);
     mainWindow->setAttribute(Qt::WA_DeleteOnClose, true);
     mainWindow->setAccountBadge(m_activeNickname, roleLabel(m_activeRole));
     m_mainWindow = mainWindow;

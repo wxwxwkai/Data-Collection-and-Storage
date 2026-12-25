@@ -1236,3 +1236,235 @@ QLabel[role="directoryLoadError"] {
     font-size: 12px;
     font-weight: 600;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Step 05 · native simulated acquisition and configuration snapshots          */
+/* -------------------------------------------------------------------------- */
+
+QLabel[role="connSubtitle"] {
+    background-color: transparent;
+    color: #7389A5;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+QLabel[role="connFieldLabel"] {
+    background-color: transparent;
+    color: #294369;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+QSpinBox[connectionField="true"],
+QComboBox[connectionField="true"] {
+    background-color: #F7FAFE;
+    color: #152D4E;
+    border: 1px solid #D9E5F4;
+    border-radius: 10px;
+    padding: 0 9px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    selection-background-color: #2E6BFF;
+    selection-color: #FFFFFF;
+}
+
+QSpinBox[connectionField="true"]:hover,
+QComboBox[connectionField="true"]:hover {
+    background-color: #FFFFFF;
+    border-color: #BCCFEB;
+}
+
+QSpinBox[connectionField="true"]:focus,
+QComboBox[connectionField="true"]:focus {
+    background-color: #FFFFFF;
+    border: 2px solid #5089F7;
+    padding: 0 8px;
+}
+
+QSpinBox[connectionField="true"]:disabled,
+QComboBox[connectionField="true"]:disabled {
+    background-color: #F0F4F9;
+    border-color: #E2EAF4;
+    color: #9AAAC0;
+}
+
+QComboBox[connectionField="true"]::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 26px;
+    border: none;
+    background-color: transparent;
+}
+
+QComboBox[connectionField="true"]::down-arrow {
+    image: url(:/icons/chevron-down.svg);
+    width: 12px;
+    height: 12px;
+}
+
+QComboBox[connectionField="true"] QAbstractItemView {
+    background-color: #FFFFFF;
+    color: #213A5C;
+    border: 1px solid #D6E3F4;
+    border-radius: 8px;
+    outline: 0;
+    padding: 4px;
+    selection-background-color: #E6F1FF;
+    selection-color: #1D58CA;
+}
+
+QLabel[role="connReadonly"] {
+    background-color: #F6FAFD;
+    color: #6F86A3;
+    border: 1px dashed #D5E3F2;
+    border-radius: 10px;
+    padding: 0 10px;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+QLabel[role="connMessage"] {
+    background-color: transparent;
+    color: #607B9E;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+QLabel[role="connMessage"][state="success"] {
+    color: #138B77;
+    font-weight: 700;
+}
+
+QLabel[role="connMessage"][state="warning"] {
+    color: #B87A24;
+    font-weight: 600;
+}
+
+QLabel[role="connMessage"][state="error"] {
+    color: #D05A5A;
+    font-weight: 600;
+}
+
+QLabel[role="connMessage"][state="info"] {
+    color: #2D6ADB;
+    font-weight: 600;
+}
+
+QLabel[role="connSnapshot"] {
+    background-color: transparent;
+    color: #8A9DB6;
+    font-size: 10px;
+    font-weight: 500;
+}
+
+QLabel[role="connActionsHint"] {
+    background-color: transparent;
+    color: #8A9DB6;
+    font-size: 10px;
+    font-weight: 500;
+}
+
+QLabel[role="hardwarePending"] {
+    background-color: #FFF7E8;
+    color: #95621D;
+    border: 1px solid #F3DFC2;
+    border-radius: 10px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+QPushButton#sourceStartButton:disabled,
+QPushButton#sourcePauseButton:disabled,
+QPushButton#sourceStopButton:disabled,
+QPushButton#configSaveButton:disabled,
+QPushButton#chooseReplayButton:disabled {
+    background-color: #F1F5FA;
+    color: #9BA9BD;
+    border: 1px solid #E5EDF6;
+    font-weight: 500;
+}
+
+QFrame#sourceMonitor {
+    background-color: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1,
+                                      stop: 0 #102443, stop: 0.55 #113B57, stop: 1 #0D4B5B);
+    border: 1px solid #2C5A72;
+    border-radius: 18px;
+}
+
+QFrame#sourceMonitor QLabel {
+    background-color: transparent;
+    border: none;
+}
+
+QLabel[role="monitorTitle"] {
+    color: #F2FAFF;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+QLabel[role="monitorSub"] {
+    color: #A6C5D8;
+    font-size: 10px;
+    font-weight: 500;
+}
+
+QLabel[role="monitorMeta"] {
+    color: #B8D8E6;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+QLabel[role="monitorCaption"] {
+    color: #8FB2C7;
+    font-size: 10px;
+    font-weight: 500;
+}
+
+QLabel[role="monitorValue"] {
+    color: #F0FBFF;
+    font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+QLabel[role="monitorState"] {
+    color: #C4D9E8;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 10px;
+}
+
+QLabel[role="monitorState"][state="running"] {
+    color: #80F2D5;
+    background-color: rgba(57, 205, 170, 32);
+}
+
+QLabel[role="monitorState"][state="paused"] {
+    color: #FFD58A;
+    background-color: rgba(240, 174, 69, 32);
+}
+
+QLabel[role="monitorState"][state="finished"] {
+    color: #9DE4F1;
+    background-color: rgba(93, 195, 221, 28);
+}
+
+QLabel[role="monitorState"][state="error"] {
+    color: #FFA6A6;
+    background-color: rgba(232, 105, 113, 34);
+}
+
+QLabel[role="connNotice"] {
+    background-color: transparent;
+    color: #365A80;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+QLabel[role="connNotice"][state="error"] {
+    color: #BA514C;
+    font-weight: 600;
+}

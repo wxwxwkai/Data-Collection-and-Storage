@@ -32,6 +32,8 @@ qt_add_library(pulselab_domain STATIC
     src/domain/module_descriptor.h
     src/domain/domain_types.h
     src/domain/domain_types.cpp
+    src/domain/acquisition_config.h
+    src/domain/acquisition_config.cpp
 )
 target_include_directories(pulselab_domain PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(pulselab_domain PUBLIC Qt6::Core)
@@ -62,8 +64,18 @@ target_include_directories(pulselab_storage PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/
 qt_add_library(pulselab_datasource STATIC
     src/datasource/data_source.h
     src/datasource/data_source.cpp
+    src/datasource/moc_data_source.cpp
+    src/datasource/simulated_data_source.h
+    src/datasource/simulated_data_source.cpp
+    src/datasource/moc_simulated_data_source.cpp
+    src/datasource/replay_source.h
+    src/datasource/replay_source.cpp
+    src/datasource/moc_replay_source.cpp
 )
 target_link_libraries(pulselab_datasource PUBLIC pulselab_domain Qt6::Core)
+# See the pulselab_ui note below: non-ASCII paths preclude AUTOMOC here, so
+# the two Q_OBJECT header MOCs are generated explicitly with Qt 6.8.3.
+set_target_properties(pulselab_datasource PROPERTIES AUTOMOC OFF)
 
 qt_add_library(pulselab_processing STATIC
     src/processing/signal_processing.h
@@ -80,6 +92,8 @@ qt_add_library(pulselab_services STATIC
     src/services/auth_service.cpp
     src/services/subject_device_service.h
     src/services/subject_device_service.cpp
+    src/services/acquisition_service.h
+    src/services/acquisition_service.cpp
 )
 target_link_libraries(pulselab_services PUBLIC
     pulselab_domain pulselab_storage pulselab_datasource pulselab_processing Qt6::Core
@@ -208,6 +222,23 @@ if(BUILD_TESTING)
     set_tests_properties(pulse_directory PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1"
         TIMEOUT 90
+    )
+
+    qt_add_executable(tst_acquisition
+        tests/tst_acquisition.cpp
+        tests/tst_acquisition.h
+        tests/tst_acquisition_moc.cpp
+        "${PULSELAB_RESOURCES}"
+    )
+    set_target_properties(tst_acquisition PROPERTIES AUTOMOC OFF)
+    target_link_libraries(tst_acquisition PRIVATE
+        pulselab_ui pulselab_services pulselab_storage Qt6::Test Qt6::Widgets Qt6::Sql
+    )
+    target_include_directories(tst_acquisition PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    add_test(NAME pulse_acquisition COMMAND tst_acquisition)
+    set_tests_properties(pulse_acquisition PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1"
+        TIMEOUT 120
     )
 
     qt_add_executable(tst_storage

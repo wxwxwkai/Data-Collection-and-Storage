@@ -29,5 +29,7 @@
         <file>icons/calendar.svg</file>
         <file>icons/chevron-down.svg</file>
         <file>icons/database.svg</file>
+        <file>replays/synthetic_rest_100hz.plr.json</file>
+        <file>replays/synthetic_irregular_50hz.plr.json</file>
     </qresource>
 </RCC>

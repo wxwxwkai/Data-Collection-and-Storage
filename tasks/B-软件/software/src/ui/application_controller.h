@@ -10,6 +10,7 @@
 #include <QString>
 
 namespace pulselab::services {
+class AcquisitionService;
 class SubjectDeviceService;
 }
 
@@ -25,6 +26,7 @@ class ApplicationController final : public QObject {
 public:
     explicit ApplicationController(services::AuthService &auth,
                                    services::SubjectDeviceService *directory = nullptr,
+                                   services::AcquisitionService *acquisition = nullptr,
                                    QObject *parent = nullptr);
     ~ApplicationController() override;
 
@@ -50,6 +52,7 @@ private:
 
     services::AuthService &m_auth;
     services::SubjectDeviceService *m_directory = nullptr;
+    services::AcquisitionService *m_acquisition = nullptr;
     QPointer<LoginWindow> m_loginWindow;
     QPointer<MainWindow> m_mainWindow;
     QPointer<AccountSettingsDialog> m_accountSettingsDialog;

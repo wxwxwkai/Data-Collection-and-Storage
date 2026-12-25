@@ -9,6 +9,7 @@ class QStackedWidget;
 class QTimer;
 
 namespace pulselab::services {
+class AcquisitionService;
 class SubjectDeviceService;
 }
 
@@ -26,6 +27,7 @@ public:
     // Supplying a real local directory activates the step-04 management page.
     // Without it the no-database preview remains available to isolated tests.
     explicit MainWindow(services::SubjectDeviceService *directory = nullptr,
+                        services::AcquisitionService *acquisition = nullptr,
                         QWidget *parent = nullptr);
 
     int currentPageIndex() const;

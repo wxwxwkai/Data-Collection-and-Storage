@@ -62,7 +62,9 @@ protected:
 
 } // namespace
 
-MainWindow::MainWindow(services::SubjectDeviceService *directory, QWidget *parent)
+MainWindow::MainWindow(services::SubjectDeviceService *directory,
+                       services::AcquisitionService *acquisition,
+                       QWidget *parent)
     : QMainWindow(parent)
 {
     setObjectName(QStringLiteral("mainWindow"));
@@ -90,9 +92,12 @@ MainWindow::MainWindow(services::SubjectDeviceService *directory, QWidget *paren
     PreviewPage *subjectPage = directory
         ? static_cast<PreviewPage *>(new SubjectDevicePage(*directory, m_stack))
         : static_cast<PreviewPage *>(new SubjectDevicePage(m_stack));
+    PreviewPage *connectionPage = acquisition && directory
+        ? static_cast<PreviewPage *>(new ConnectionPage(*acquisition, *directory, m_stack))
+        : static_cast<PreviewPage *>(new ConnectionPage(m_stack));
     const QVector<PreviewPage *> pages = {
         subjectPage,
-        new ConnectionPage(m_stack),
+        connectionPage,
         new MonitoringPage(m_stack),
         new AlertsPage(m_stack),
         new HistoryPage(m_stack),
