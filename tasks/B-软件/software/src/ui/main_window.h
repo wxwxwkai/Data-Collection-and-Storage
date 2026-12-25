@@ -8,6 +8,10 @@ class QLabel;
 class QStackedWidget;
 class QTimer;
 
+namespace pulselab::services {
+class SubjectDeviceService;
+}
+
 namespace pulselab::ui {
 
 class PreviewPage;
@@ -19,15 +23,22 @@ class MainWindow final : public QMainWindow {
     Q_OBJECT
 
 public:
-    explicit MainWindow(QWidget *parent = nullptr);
+    // Supplying a real local directory activates the step-04 management page.
+    // Without it the no-database preview remains available to isolated tests.
+    explicit MainWindow(services::SubjectDeviceService *directory = nullptr,
+                        QWidget *parent = nullptr);
 
     int currentPageIndex() const;
     int pageCount() const;
     QStringList pageTitles() const;
+    void setAccountBadge(const QString &nickname, const QString &roleLabel);
 
 public slots:
     void navigateTo(int index);
     void showToast(const QString &message);
+
+signals:
+    void accountMenuRequested();
 
 protected:
     void resizeEvent(QResizeEvent *event) override;

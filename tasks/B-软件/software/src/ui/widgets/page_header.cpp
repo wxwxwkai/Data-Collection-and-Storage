@@ -8,7 +8,8 @@
 
 namespace pulselab::ui {
 
-PageHeader::PageHeader(const QString &title, const QString &subtitle, QWidget *parent)
+PageHeader::PageHeader(const QString &title, const QString &subtitle, QWidget *parent,
+                       const QString &statusTag)
     : QWidget(parent)
 {
     auto *root = new QHBoxLayout(this);
@@ -32,8 +33,9 @@ PageHeader::PageHeader(const QString &title, const QString &subtitle, QWidget *p
     root->addLayout(titles);
     root->addStretch(1);
     root->addLayout(m_actions);
-    root->addWidget(makePill(QStringLiteral("步骤 02 · 界面预览"), QStringLiteral("blue"), this),
-                    Qt::AlignVCenter);
+    if (!statusTag.isEmpty()) {
+        root->addWidget(makePill(statusTag, QStringLiteral("blue"), this), Qt::AlignVCenter);
+    }
 }
 
 void PageHeader::addAction(QWidget *widget)

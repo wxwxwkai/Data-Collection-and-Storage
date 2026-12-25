@@ -62,7 +62,7 @@ protected:
 
 } // namespace
 
-MainWindow::MainWindow(QWidget *parent)
+MainWindow::MainWindow(services::SubjectDeviceService *directory, QWidget *parent)
     : QMainWindow(parent)
 {
     setObjectName(QStringLiteral("mainWindow"));
@@ -87,8 +87,11 @@ MainWindow::MainWindow(QWidget *parent)
     m_stack->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     root->addWidget(m_stack, 1);
 
+    PreviewPage *subjectPage = directory
+        ? static_cast<PreviewPage *>(new SubjectDevicePage(*directory, m_stack))
+        : static_cast<PreviewPage *>(new SubjectDevicePage(m_stack));
     const QVector<PreviewPage *> pages = {
-        new SubjectDevicePage(m_stack),
+        subjectPage,
         new ConnectionPage(m_stack),
         new MonitoringPage(m_stack),
         new AlertsPage(m_stack),
@@ -115,6 +118,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_toast->hide();
 
     connect(m_sidebar, &Sidebar::navigationRequested, this, &MainWindow::navigateTo);
+    connect(m_sidebar, &Sidebar::accountMenuRequested, this, &MainWindow::accountMenuRequested);
     navigateTo(0);
 }
 
@@ -131,6 +135,11 @@ int MainWindow::pageCount() const
 QStringList MainWindow::pageTitles() const
 {
     return Sidebar::pageNames();
+}
+
+void MainWindow::setAccountBadge(const QString &nickname, const QString &roleLabel)
+{
+    m_sidebar->setUserProfile(nickname, roleLabel);
 }
 
 void MainWindow::navigateTo(int index)

@@ -28,14 +28,14 @@
       "displayName": "Release x64",
       "configurePreset": "windows",
       "configuration": "Release",
-      "jobs": 4
+      "jobs": 1
     },
     {
       "name": "windows-debug",
       "displayName": "Debug x64",
       "configurePreset": "windows",
       "configuration": "Debug",
-      "jobs": 4
+      "jobs": 1
     }
   ],
   "testPresets": [

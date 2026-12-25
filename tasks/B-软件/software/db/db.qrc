@@ -1,0 +1,8 @@
+<RCC>
+    <qresource prefix="/pulselab/db">
+        <file alias="migrations/0001_initial_schema.sql">0001_initial_schema.sql</file>
+        <file alias="migrations/0002_local_accounts.sql">0002_local_accounts.sql</file>
+        <file alias="migrations/0003_account_profile.sql">0003_account_profile.sql</file>
+        <file alias="migrations/0004_subject_directory_update.sql">0004_subject_directory_update.sql</file>
+    </qresource>
+</RCC>

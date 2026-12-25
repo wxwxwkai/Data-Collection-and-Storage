@@ -5,6 +5,7 @@
 #include "ui/widgets/ui_kit.h"
 
 #include <QFrame>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLinearGradient>
@@ -122,6 +123,50 @@ Sidebar::Sidebar(QWidget *parent)
 
     root->addStretch(1);
 
+    m_userButton = new QPushButton(this);
+    m_userButton->setObjectName(QStringLiteral("userMenuButton"));
+    m_userButton->setFixedHeight(68);
+    m_userButton->setCursor(Qt::PointingHandCursor);
+    m_userButton->setFocusPolicy(Qt::StrongFocus);
+    m_userButton->setAccessibleDescription(
+        QStringLiteral("打开账户设置：修改昵称、登录密码、绑定手机号或退出登录"));
+    auto *userLayout = new QHBoxLayout(m_userButton);
+    userLayout->setContentsMargins(8, 8, 8, 8);
+    userLayout->setSpacing(9);
+
+    m_userAvatar = new QLabel(m_userButton);
+    m_userAvatar->setObjectName(QStringLiteral("userAvatarLabel"));
+    m_userAvatar->setFixedSize(36, 36);
+    m_userAvatar->setAlignment(Qt::AlignCenter);
+    m_userAvatar->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    userLayout->addWidget(m_userAvatar);
+
+    auto *userText = new QVBoxLayout;
+    userText->setContentsMargins(0, 0, 0, 0);
+    userText->setSpacing(0);
+    m_userNickname = new QLabel(m_userButton);
+    m_userNickname->setObjectName(QStringLiteral("userNicknameLabel"));
+    m_userNickname->setTextFormat(Qt::PlainText);
+    m_userNickname->setMaximumWidth(146);
+    m_userNickname->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    m_userRole = new QLabel(m_userButton);
+    m_userRole->setObjectName(QStringLiteral("userRoleLabel"));
+    m_userRole->setTextFormat(Qt::PlainText);
+    m_userRole->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    userText->addWidget(m_userNickname);
+    userText->addWidget(m_userRole);
+    userLayout->addLayout(userText, 1);
+
+    auto *chevron = new QLabel(QStringLiteral("›"), m_userButton);
+    chevron->setObjectName(QStringLiteral("userMenuChevron"));
+    chevron->setAlignment(Qt::AlignCenter);
+    chevron->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    userLayout->addWidget(chevron);
+    root->addWidget(m_userButton);
+    root->addSpacing(14);
+
+    connect(m_userButton, &QPushButton::clicked, this, &Sidebar::accountMenuRequested);
+
     auto *note = makeCard(QStringLiteral("sidebarNote"), this);
     auto *noteLayout = new QVBoxLayout(note);
     noteLayout->setContentsMargins(15, 14, 15, 14);
@@ -147,6 +192,7 @@ Sidebar::Sidebar(QWidget *parent)
     auto *version = makeLabel(QStringLiteral("PULSELAB  /  v0.2.0 · UI PREVIEW"),
                               QStringLiteral("sideVersion"), this);
     root->addWidget(version);
+    setUserProfile(QStringLiteral("本地访客"), QStringLiteral("预览模式"));
 }
 
 int Sidebar::currentIndex() const
@@ -166,6 +212,30 @@ void Sidebar::setCurrentIndex(int index)
         m_items.at(i).button->setIcon(theme::icon(m_items.at(i).iconName,
             i == index ? QColor(QStringLiteral("#2E6FEA")) : QColor(QStringLiteral("#8CA7CC")), 21));
     }
+}
+
+void Sidebar::setUserProfile(const QString &nickname, const QString &roleLabel)
+{
+    if (!m_userButton || !m_userAvatar || !m_userNickname || !m_userRole) {
+        return;
+    }
+    const QString cleanNickname = nickname.trimmed().isEmpty()
+        ? QStringLiteral("本地用户") : nickname.trimmed();
+    const QString cleanRole = roleLabel.trimmed().isEmpty()
+        ? QStringLiteral("普通用户") : roleLabel.trimmed();
+    QString initial = cleanNickname.left(1);
+    if (initial.size() == 1 && initial.at(0).isHighSurrogate()) {
+        initial = cleanNickname.left(2);
+    }
+    m_userAvatar->setText(initial.toUpper());
+    m_userButton->ensurePolished();
+    m_userNickname->setText(QFontMetrics(m_userNickname->font()).elidedText(
+        cleanNickname, Qt::ElideRight, 146));
+    m_userRole->setText(cleanRole);
+    m_userButton->setAccessibleName(
+        QStringLiteral("账户设置：%1（%2）").arg(cleanNickname, cleanRole));
+    m_userButton->setToolTip(
+        QStringLiteral("%1 · %2\n点击打开账户设置").arg(cleanNickname, cleanRole));
 }
 
 void Sidebar::paintEvent(QPaintEvent *)

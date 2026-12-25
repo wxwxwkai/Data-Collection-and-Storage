@@ -1,13 +1,13 @@
-# 数据字典草案
+# 数据字典（SQLite 模式 v4）
 
 | 项目 | 内容 |
 |---|---|
-| 文档编号 / 版本 | SW-DATA-001 / v0.1（步骤 01 草案） |
-| 日期 | 2026-12-24 |
-| 依据 | B-SW-v0.3、[架构设计](architecture.md)、课程任务书 |
-| 状态 | **逻辑草案，待成员核对；不是建表脚本，尚未在 SQLite 中创建或验证** |
+| 文档编号 / 版本 | SW-DATA-001 / v1.3（v4：步骤 03 模式 + 本机账号与账户设置资料 + 步骤 04 目录更新） |
+| 日期 | 2026-12-25 |
+| 依据 | B-SW-v0.7、[架构设计](architecture.md)、[本地账号注册、登录与账户设置](authentication.md)、[受测者与设备目录](subject-device-directory.md)、[存储层实现说明](storage.md)、课程任务书 |
+| 状态 | **模式版本 4：`0001_initial_schema.sql` 的 14 张教学表 + `0002_local_accounts.sql` 与 `0003_account_profile.sql` 的 `app_users`（共 15 张、17 个显式索引、4 个内嵌迁移）；`tst_storage`、`tst_auth` 与 `tst_directory` 已验证，SQLite 3.49.1** |
 
-步骤 03 依据本草案编写可重复的正向迁移和约束测试。字段/枚举可在实现前评审修订，但必须同步更新本文件、架构和需求追踪表；不得让实际表悄悄偏离文档。真实校准/串口相关字段只冻结通用外壳，细节待 A 文档。
+本文件是实际模式的字段解释，[`db/0001_initial_schema.sql`](../db/0001_initial_schema.sql)、[`db/0002_local_accounts.sql`](../db/0002_local_accounts.sql)、[`db/0003_account_profile.sql`](../db/0003_account_profile.sql) 与 [`db/0004_subject_directory_update.sql`](../db/0004_subject_directory_update.sql) 是可执行依据；若说明与 DDL 有疑义以已测试的 DDL/触发器为准并应修订文档。v1 曾有 14 张表（含 `schema_migrations`），均为 `STRICT`；成员增补登录时追加 v2 的 `app_users`，随后账户设置要求追加 v3 的昵称、可选手机号字段及唯一部分索引，现在共 15 张表。v4 不增表或索引；它只重建 `trg_subjects_update_guard`，使受测者教学假名可修改而仍保留主键、创建时间和禁止删除。后续模式变更必须追加新迁移并同步更新本文件、架构和需求追踪表，不修改已应用脚本或删库掩盖升级。真实校准/串口字段只冻结通用外壳，业务值/算法参数不在此猜造。
 
 ## 1. 通用约定
 
@@ -16,8 +16,9 @@
 - 主键为 `INTEGER PRIMARY KEY`（rowid 别名）。布尔值用 `INTEGER` 且 `CHECK (col IN (0,1))`。
 - SQLite `TEXT` 存 UTF-8 文本；`REAL` 存浮点结果；原始 ADC 永远是 `INTEGER`，不得存为带单位的 REAL 文本。
 - 每个连接执行 `PRAGMA foreign_keys = ON`；外键违规必须报错。业务事实不级联删除：受测者、设备、配置、规则通过停用/追加新版本维护，测量、处理、告警和确认受 `RESTRICT` 保护。
-- `CHECK` 写在本文件表格中；步骤 03 对可验证的约束落成实际约束并测试。服务层仍需做语义校验（例如窗口两端属于同一会话），因为 SQLite 普通 CHECK 不能做跨表子查询。
-- JSON 列只存 UTF-8 JSON 对象，由对应服务按算法/规则模式校验；未使用前不假定环境一定启用了 JSON1 扩展。若步骤 03 验证内置 SQLite 支持 `json_valid`，可再加数据库级检查。
+- 实际建表均带 `STRICT`，类型域由严格表与 `typeof`/`CHECK` 一起保证。`CHECK`、唯一和外键之外，跨越行的身份/血缘/方向约束由本模式中的 `BEFORE INSERT/UPDATE/DELETE` 触发器落成；具体名称和行为见 [存储层实现说明](storage.md)。
+- 本机 Qt SQLite 3.49.1 已验证支持 JSON 函数：配置参数、心率参数、校准参数和导出筛选列均以 `json_valid(...)` 与 `json_type(...)='object'` 强制为 UTF-8 JSON 对象。键名、取值范围和算法/规则含义仍由后续服务校验。
+- 所有业务外键为 `ON UPDATE RESTRICT ON DELETE RESTRICT`。`subjects/devices` 通过停用保留历史，原始样本、处理结果、告警和确认等事实表禁止改删；各表不可变性以实际触发器为准。
 - 所有状态枚举以本文件的英文代码为准；中文只是展示文字，不写入数据库做比较。
 
 ### 1.1 来源、模式和等级枚举
@@ -60,7 +61,7 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 |---|---|---|---|
 | `version` | INTEGER | 非空 | 主键，`CHECK (version >= 1)`，递增模式版本 |
 | `name` | TEXT | 非空 | 迁移名称，`UNIQUE` |
-| `checksum` | TEXT | 非空 | 对应迁移内容的校验值，启动时核对，防执行来路不明版本 |
+| `checksum` | TEXT | 非空 | 规范化内嵌迁移 SQL（统一 LF、去首尾空白）的 SHA-256 十六进制文本，打开/校验时与构建目录核对 |
 | `applied_at_utc_ms` | INTEGER | 非空 | 实际应用时间（UTC 毫秒） |
 
 ### 3.2 `subjects`（受测者，只存教学假名）
@@ -68,26 +69,26 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | 字段 | 类型 | 空/默认 | 约束与语义 |
 |---|---|---|---|
 | `id` | INTEGER | 主键 | 内部稳定标识 |
-| `alias` | TEXT | 非空 | 教师分配的教学假名；去首尾空白后长度 1–32，`UNIQUE`；建议用 `COLLATE NOCASE` 防仅大小写不同的重名，具体规范化在步骤 04 测试 |
+| `alias` | TEXT | 非空 | 教师分配的教学假名；必须等于 `trim(alias)` 且长度 1–32，实际为 `COLLATE NOCASE UNIQUE`（仅大小写不同视为重复） |
 | `is_active` | INTEGER | 非空，默认 1 | `CHECK IN (0,1)`；停用不从历史删除，不能再用于新会话 |
 | `created_at_utc_ms` | INTEGER | 非空 | 创建时间 |
 | `updated_at_utc_ms` | INTEGER | 非空 | 最后修改，`>= created_at_utc_ms` |
 
-不设真实姓名、身份证号、病历号、人脸、联系方式、地址等字段。备注若以后确有需要，单独评审并提示不得写可识别个人信息；v0.1 不设备注列。
+不设真实姓名、身份证号、病历号、人脸、联系方式、地址等字段，也不设备注列。**实际模式 v4** 的 `trg_subjects_update_guard` 只允许改 `alias`/`is_active`/`updated_at_utc_ms`，并禁止删除记录；时间列均须非负且更新时间不早于创建时间。步骤 04 的 `SubjectDeviceService` 在写入前做界面/业务校验（空白、控制字符、Unicode 码点长度、重复教学假名），数据库的 `CHECK`/`UNIQUE` 仍是最终约束；改名不更换主键，历史会话关联保持不变。
 
 ### 3.3 `devices`（教学设备登记）
 
 | 字段 | 类型 | 空/默认 | 约束与语义 |
 |---|---|---|---|
 | `id` | INTEGER | 主键 | 内部稳定标识 |
-| `device_code` | TEXT | 非空 | 设备/教学编号，去空白后长度至少 1，`UNIQUE`；合成设备使用保留前缀 `SIM-`，不得与真实编号混用；**登记后不可改号**，历史报告通过会话关联此原编号 |
-| `display_name` | TEXT | 非空 | 教学显示名；不使用真实受测者身份 |
-| `origin` | TEXT | 非空 | 设备来源，`CHECK IN ('SIMULATED','REAL')`；创建后不变，会话来源必须与设备一致 |
+| `device_code` | TEXT | 非空 | 设备/教学编号，必须等于 `trim` 且长度 4–64，`UNIQUE`；`SIMULATED` 必须以 `SIM-` 开头且仍有非空后缀，`REAL` 不得使用 `SIM-` 前缀；**登记后不可改号**，历史通过会话关联原编号 |
+| `display_name` | TEXT | 非空 | 教学显示名，等于 `trim` 且长度 1–64；不使用真实受测者身份 |
+| `origin` | TEXT | 非空 | 设备来源，`CHECK IN ('SIMULATED','REAL')`；创建后不变，`sessions.origin` 必须等于所选设备的来源（插入触发器） |
 | `is_active` | INTEGER | 非空，默认 1 | `CHECK IN (0,1)`；停用保留历史 |
 | `created_at_utc_ms` | INTEGER | 非空 | 登记时间 |
 | `updated_at_utc_ms` | INTEGER | 非空 | 最后修改，`>= created_at_utc_ms` |
 
-此表**不存**易失的 `online`、`calibrated` 布尔值，也不存伪造的传感器型号/固件。最近样本来自数据库真实记录；连接状态来自当前会话；校准只认步骤 12 定义的真实记录及有效性规则。设备编号格式、最大长度和真实状态枚举仍待 A 确认，服务不得据此写死真实在线。
+触发器还禁止改 `id`/`device_code`/`origin`/`created_at_utc_ms` 和删除设备；`display_name`、`is_active`、`updated_at_utc_ms` 可更新。此表**不存**易失的 `online`、`calibrated` 布尔值，也不存伪造的传感器型号/固件。最近样本来自真实库记录；连接状态来自当前会话；校准只认步骤 12 的真实记录及有效性规则。设备编号更细的硬件格式仍待 A 确认，真实在线/已校准不得写死。
 
 ### 3.4 `config_snapshots`（不可变配置版本）
 
@@ -98,12 +99,12 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | `created_at_utc_ms` | INTEGER | 非空 | 保存版本时间 |
 | `sampling_rate_hz` | INTEGER | 非空 | `CHECK > 0`；还须由服务按数据源能力/支持集合验证，不能仅因数据库接受就认为硬件可执行 |
 | `filter_method` | TEXT | 非空 | 算法注册表中的方法代码，去空白非空；具体方法集合在步骤 06 固定，不在此猜造 |
-| `filter_params_json` | TEXT | 非空 | 该方法参数的 JSON 对象；无参数用 `{}`，键/值/单位由步骤 06 算法注册表校验 |
+| `filter_params_json` | TEXT | 非空 | 数据库强制为 JSON 对象（`json_valid` 且 `json_type='object'`）；无参数用 `{}`，键/值/单位由步骤 06 算法注册表校验 |
 | `hr_window_ms` | INTEGER | 非空 | 心率估计窗口时长，`CHECK > 0` |
-| `hr_params_json` | TEXT | 非空 | 心率计算参数 JSON 对象；例如可包含算法实际采用的最小/最大心率和不应期等，**实际键、值域和单位由步骤 06 固定**，未支持键拒绝 |
+| `hr_params_json` | TEXT | 非空 | 数据库强制为 JSON 对象；可包含算法实际采用的最小/最大心率和不应期等，**实际键、值域和单位由步骤 06 固定**，未支持键由服务拒绝 |
 | `note` | TEXT | 可空 | 教学版本备注，不含可识别个人信息 |
 
-配置只追加新版本。会话启动时选定 `config_snapshot_id`，运行中若要改参数必须先停止；步骤 05/06 还需保存所选方法和参数模式的版本，避免同一快照在算法升级后被重新解释。
+配置只追加新版本；实际触发器 `trg_config_snapshots_no_update/no_delete` 对整表禁改删。`version_no` 正且唯一，`sampling_rate_hz`/`hr_window_ms` 正，方法非空白；版本号分配/支持范围由步骤 05 服务负责。会话启动时选定 `config_snapshot_id`，运行中若要改参数必须先停止；步骤 05/06 还需保存所选方法和参数模式版本，避免旧快照被重新解释。
 
 ### 3.5 `alert_rules`（版本化的教学告警规则）
 
@@ -119,7 +120,7 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | `enabled` | INTEGER | 非空 | `CHECK IN (0,1)`；不可改旧行，变更即新增版本 |
 | `note` | TEXT | 可空 | 教学说明 |
 
-不在此预置所谓“正常范围”、诊断阈值或医学建议。规则采用只追加版本链：`version_no` 最大的行是当前有效规则版本（其 `enabled=0` 时停止新告警），旧版本只用于解释/查询历史，不并行评估。步骤 08 必须记录团队/教师确认的默认规则和持续时间/冷却逻辑；在新规则尚未确认前，可启用的规则集为空，界面显示“尚未配置教学阈值”，不能自行生成告警。
+不在此预置所谓“正常范围”、诊断阈值或医学建议。`alert_rules` 实际对改删全部拒绝，只能追加；`version_no` 正且唯一、`enabled` 仅 0/1。规则采用只追加版本链：`version_no` 最大的行是当前有效规则版本（其 `enabled=0` 时停止新告警），旧版本只用于解释/查询历史，不并行评估。步骤 08 必须记录团队/教师确认的默认规则和持续时间/冷却逻辑并在服务/触发评估中实现；在新规则尚未确认前，可启用的规则集为空，界面显示“尚未配置教学阈值”，不能自行生成告警。
 
 ## 4. 会话与采集事实
 
@@ -142,7 +143,7 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | `ended_at_utc_ms` | INTEGER | 可空 | 实际确认结束时间；`>= started_at_utc_ms`；崩溃恢复时若实际结束未知则保持空 |
 | `status` | TEXT | 非空 | `CHECK IN ('RUNNING','COMPLETED','ABORTED','INTERRUPTED')` |
 
-合法的持久状态转换只有 `RUNNING → COMPLETED / ABORTED / INTERRUPTED`；终态不回到运行中。启动时把残留的 `RUNNING` 识别为 `INTERRUPTED` 并记录诊断，不能补造结束时刻。重连/续传规则待协议确定，但都不把旧会话的中断缺口抹掉。
+合法的持久状态转换只有 `RUNNING → COMPLETED / ABORTED / INTERRUPTED`；实际插入触发器要求初始必须 `RUNNING`，更新触发器只放行一次运行中到终态，终态不回到运行中。`RUNNING` 要求结束时刻为空，`COMPLETED`/`ABORTED` 必须有结束时刻且不早于开始，`INTERRUPTED` 可保留未知的空结束时刻。来源/模式/受测者/设备/配置/版本/起始时刻等字段插入后不可改，会话不可删。启动时把残留的 `RUNNING` 识别为 `INTERRUPTED` 并记录诊断属于后续服务启动恢复；不能补造结束时刻。重连/续传规则待协议确定，但都不把旧会话的中断缺口抹掉。
 
 ### 4.2 `raw_samples`（不可覆盖的原始样本）
 
@@ -157,7 +158,7 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | `raw_adc` | INTEGER | 非空 | 源给出的原始整数 ADC 码值；不在此写“mV”或猜量程/极性。合法码值范围由来源配置/A 协议约束，不能用一个臆造全局 CHECK |
 | `device_status_raw` | TEXT | 可空 | 源当时给出的原始状态码/文本（解码前的协议定义由 A 文档约束）；合成源定义自己的明确值，未知留空 |
 
-约束/索引草案：`UNIQUE (session_id, source_seq)`（SQLite 允许多个 NULL）；`(session_id, received_at_utc_ms)` 查询索引；`(session_id, id)` 支持顺序读取。若 A 的协议序号会回绕或重传，步骤 12 在接受真实数据前必须先按文档规范化内部序号/去重语义并评审本约束，不允许静默覆盖。
+实际约束/索引：`UNIQUE (session_id, source_seq)`（SQLite 允许多个 NULL）、`source_seq` 可空但非空时须 `>= 0`；`(session_id, received_at_utc_ms, id)` 与 `(session_id, sampled_at_utc_ms, id)` 查询索引。`raw_adc` 以 `typeof(raw_adc)='integer'` 强制整数，`STRICT` 表兜底；所有时间可空时须非负。插入触发器要求会话 `RUNNING`，模拟会话必须有 `source_seq`；原始样本禁止改删。若 A 的协议序号会回绕或重传，步骤 12 在接受真实数据前必须先按文档规范化内部序号/去重语义并评审本约束，不允许静默覆盖。
 
 ### 4.3 `acquisition_gaps`（明确的缺口，不能用假样本填）
 
@@ -172,7 +173,7 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | `kind` | TEXT | 非空 | `CHECK IN ('SEQ_GAP','TIME_GAP','DISCONNECT','REPLAY_MISSING','PROCESSING_GAP','OTHER')`；写库失败导致的中止由会话/错误记录体现 |
 | `detail` | TEXT | 可空 | 非敏感技术说明；不含真实身份信息 |
 
-显示/趋势在该区间断线或置灰，不能连成看似连续的曲线。序号/超时/断开的真实判定见待 A 清单。
+实际表对序号范围非负、`missing_to_seq >= missing_from_seq`、结束时刻不早于开始作检查；插入后只能给尚未结束的缺口一次性设置 `ended_at_utc_ms`，其余字段不可改、记录不可删。`after_sample_id` 外键保证引用存在；其必须与缺口同会话的业务血缘将在步骤 05/07 服务层校验并测试，本步没有声称已用触发器完成该跨表约束。显示/趋势在该区间断线或置灰，不能连成看似连续的曲线。序号/超时/断开的真实判定见待 A 清单。
 
 ## 5. 处理结果、告警与确认
 
@@ -188,7 +189,7 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | `algorithm_version` | TEXT | 非空 | 产生该值的版本 |
 | `computed_at_utc_ms` | INTEGER | 非空 | 计算/准备提交的时间（UTC） |
 
-若该样本因处理失败没有输出，就不插入假的滤波值；原始样本仍在，界面/诊断标出结果缺口。索引 `(session_id, id)` 读取一条会话的滤波序列。
+实际 `filtered_value` 必填且类型须 real/integer；`raw_sample_id` 全表唯一；插入触发器在原始样本存在时强制同会话、同会话冻结快照、同算法版本一致，其余不一致由外键/唯一约束兜底。全表不可改删；索引 `(session_id, computed_at_utc_ms, id)` 支持按会话/时间读取滤波序列。若该样本因处理失败没有输出，就不插入假的滤波值；原始样本仍在，界面/诊断标出结果缺口。
 
 ### 5.2 `processed_results`（一个窗口的心率、质量与状态）
 
@@ -208,9 +209,9 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | `algorithm_version` | TEXT | 非空 | 产生该结果的版本，等于会话版本 |
 | `computed_at_utc_ms` | INTEGER | 非空 | 结果计算/准备提交的时间（UTC）；不是设备采样时刻的替代 |
 
-字段联动约束：`OK` 时心率非空、`quality_grade IN ('GOOD','FAIR','POOR')`；`INVALID` 时心率为空且 `quality_grade='INVALID'`。窗口端点只能由服务验证属于同一会话，不能取到别的会话样本。唯一候选 `(session_id, window_start_sample_id, window_end_sample_id, config_snapshot_id, algorithm_version)` 防止重复提交同一结果；步骤 06 若窗口切分另有需要，必须显式评审再调整。
+实际字段联动：`OK` 时心率非空、`quality_grade IN ('GOOD','FAIR','POOR')`；`INVALID` 时心率为空且 `quality_grade='INVALID'`。插入触发器核对窗口起止样本存在、同会话、会话冻结快照与算法版本一致；`CHECK` 要求结束样本 ID 不早于开始 ID。唯一约束 `(session_id, window_start_sample_id, window_end_sample_id, config_snapshot_id, algorithm_version)` 防止重复提交同一结果；全表不可改删。质量的医学/算法含义不在数据库决定。
 
-索引候选：`(session_id, computed_at_utc_ms)`、`(session_id, window_end_sample_id)`，支持趋势、告警和时间范围查询。告警只引用 `result_status='OK'` 且满足当时规则的记录，`INVALID` 不产生数值告警。
+实际索引：`(session_id, computed_at_utc_ms, id)`、`(session_id, window_end_sample_id, id)`，支持趋势、告警和时间范围查询。告警只引用 `result_status='OK'` 且满足当时规则的记录，`INVALID` 不产生数值告警。
 
 ### 5.3 `alerts`（触发事实，只追加）
 
@@ -227,7 +228,7 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | `quality_grade` | TEXT | 非空 | 当时结果质量档位；告警不是诊断 |
 | `triggered_at_utc_ms` | INTEGER | 非空 | 服务实际确认触发/提交的 UTC 时间；与结果时间关系在步骤 08 固定 |
 
-唯一约束候选 `(result_id, rule_id, alert_kind)` 防同一结果重复触发。`min_duration_ms`/`cooldown_ms` 这一段事件是否已触发由 AlertService 在事务中依据既有规则版本和本次结果判断；规则持续等级/冷却边界需步骤 08 定义并做并发/重试测试，不能仅靠界面禁用按钮。
+实际唯一约束 `(result_id, rule_id, alert_kind)` 防同一结果重复触发。插入触发器核对：结果/会话一致、结果 `OK`、规则版本号等于规则行版本、`measured_bpm` 等于结果心率、质量档位等于结果档位，阈值与 `LOW_BPM`/`HIGH_BPM` 方向匹配且实际值已越过（低值 `<= lower_bpm`，高值 `>= upper_bpm`，等号边界留给步骤 08 明确）。`alerts` 全表禁改删，确认是另一追加行。`min_duration_ms`/`cooldown_ms`、规则是否当时启用及去重策略由步骤 08 的 AlertService 在事务中判断；数据库触发器只保存已判定事实，不代表持续/冷却算法已经实现。
 
 ### 5.4 `alert_acks`（确认处理事实，只追加）
 
@@ -239,7 +240,7 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | `acknowledged_at_utc_ms` | INTEGER | 非空 | 确认实际提交时间；不能早于对应触发时间 |
 | `note` | TEXT | 可空 | 操作备注，提示不要填真实身份/医疗隐私 |
 
-告警当前是否已确认由有无本表行推导，不改写/删除 `alerts`。确认不是“问题已消除”或“治愈”，只表示操作者已知悉；后续解除状态若需要另设事件，不在 v0.1 偷写成确认的反义。
+实际触发器要求 `acknowledged_at_utc_ms >= alerts.triggered_at_utc_ms`；`alert_acks` 全表禁改删，每条告警最多一行。告警当前是否已确认由有无本表行推导，不改写/删除 `alerts`。确认不是“问题已消除”或“治愈”，只表示操作者已知悉；后续解除状态若需要另设事件，不在 v1 偷写成确认的反义。
 
 ## 6. 步骤 12 校准与步骤 10 导出记录
 
@@ -256,7 +257,7 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | `parameters_json` | TEXT | 非空，默认 `{}` | 按 A 文档冻结的校准步骤、参数、设备响应/判定依据；不预先编造步骤或判定规则 |
 | `note` | TEXT | 可空 | 非敏感补充 |
 
-在 A 文档发布前，这张表只是审计外壳草案，不插入任何真实校准记录；步骤 05 的模拟流程若含“模拟校准演示”，只能是运行时的明确模拟事件，不得写成真实校准成功或据此把真实设备显示为已校准。版本适用范围、重新连接后是否失效、失败/中止代码等列入待 A 清单，步骤 12 再定稿此表。
+实际表强制参数 JSON 对象、结束时刻不早于开始；插入触发器拒绝 `SIMULATED` 设备的校准记录，只允许 `REAL`。设备/操作者/开始/协议/固件等身份字段更新受保护，允许后续填写完成时刻/结果/参数/备注，本步不实现真实校准流程或删除规则。在 A 文档发布前，这张表只是审计外壳，不插入任何真实校准记录；步骤 05 的模拟流程若含“模拟校准演示”，只能是运行时的明确模拟事件，不得写成真实校准成功或据此把真实设备显示为已校准。版本适用范围、重新连接后是否失效、失败/中止代码等列入待 A 清单，步骤 12 再定稿其业务语义。
 
 ### 6.2 `export_records`（导出审计，PDF/CSV）
 
@@ -274,7 +275,7 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | `output_display_name` | TEXT | 可空 | 成功或尝试输出的文件名/显示名（不含敏感路径）；报告正文内不写本机用户目录 |
 | `failure_reason` | TEXT | 可空 | 失败时的非敏感原因；成功可空 |
 
-若生成过程中失败，只记录真实失败状态；不能因界面曾提示“导出成功”而保留成功记录。导出的文件与数据库读在同一一致快照、同一筛选口径下产生；报告/文件内容含来源、回放、教学非诊断声明。
+实际表强制 PDF/CSV、SUCCESS/FAILED、RECEIVED/SAMPLED 枚举、半开区间 `end > start`、来源筛选枚举及 JSON 对象筛选器，整表禁改删作为追加审计事实。若生成过程中失败，只记录真实失败状态；不能因界面曾提示“导出成功”而保留成功记录。导出的文件与数据库读在同一一致快照、同一筛选口径下产生属于步骤 10 的报告服务责任；报告/文件内容须含来源、回放、教学非诊断声明。
 
 ## 7. 核心业务不变量与验证入口
 
@@ -290,4 +291,28 @@ export_records 独立保存一次导出的筛选、时区和结果状态
 | DI-08 | 备份可恢复为同一完整事实集；恢复校验不通过时拒绝启动写入 | 步骤 03 的备份→破坏/隔离→恢复→查询/校验用例 |
 | DI-09 | 真实设备无数据不显示在线/已校准；校准/串口不猜 | 空库和断连 UI 测试；步骤 12 逐项对照 A 冻结文档 |
 
-所有状态为“待实现/待验证”。步骤 03 的正式 DDL、迁移工具、测试记录是之后的工作，不能把本草案当成已经验证的数据库。
+截至步骤 03，数据库结构、迁移、仓储关键往返、约束拒绝、批次回滚、告警/确认留痕、索引计划以及备份恢复/拒绝篡改已在自动测试验证，详见 [存储层实现说明](storage.md) 第 8 节。DI-01–DI-09 中涉及真实采集、算法、质量门槛、规则持续/冷却、历史聚合、报告与 UI 的部分仍按后续步骤实现；本字典不把尚未产生的运行证据写成已完成。
+
+## 8. `app_users`（模式 v3 起：本机应用账号与可选资料）
+
+成员先要求注册和登录（这两步不要求绑定手机），随后要求登录后的设置可改昵称、改密码、绑定手机号和退出登录。账号与这些可选资料保存在这一张独立表；它**不存**邮箱、验证码或任何第三方身份，也**不保存明文密码、可逆加密密码、默认账号或默认口令**。账号 `login_id` 仅是应用访问 ID，不等于受测者教学假名；教学业务表与账号表没有外键关联，不把登录身份或手机号写入观测数据。手机号是本机可选资料，用于该账号的脱敏展示/更新，不参与登录、找回密码或教学业务。
+
+| 列 | SQLite 声明 | 约束与语义 |
+|---|---|---|
+| `id` | INTEGER | 主键，自动递增的教学应用账号标识 |
+| `login_id` | TEXT | 非空、`COLLATE NOCASE UNIQUE`；等于 trim 后长度 3–32，只允许 ASCII 字母/数字/下划线/点/短横线；仅大小写不同视为重复 |
+| `role` | TEXT | 非空，`CHECK IN ('USER','ADMIN')`；是应用账号角色，不是医疗或受测者分类 |
+| `nickname` | TEXT | 非空，默认 `'本地用户'`；`CHECK(nickname = trim(nickname) AND length(nickname) BETWEEN 1 AND 24)`，服务另外排除控制/格式/换行字符并先 trim。新注册账号由服务写入 `login_id` 作初始昵称；v3 迁移把 v2 既有账号昵称也回填为原 `login_id`（最多 24 字符）；修改登录 ID 或角色不会改它。 |
+| `phone_number` | TEXT | 可空；非空时必须为 `1` 开头、第二位 `3–9`、后续九位均为数字的 11 位本机格式（GLOB 校验）；只允许该账号一条当前绑定，不存短信验证码或运营商核验结果。 |
+| `password_salt` | BLOB | 非空，`typeof='blob'`、长度恰为 16 字节；由系统随机数生成，每账号独立。修改密码时使用新随机盐重算。 |
+| `password_hash` | BLOB | 非空，`typeof='blob'`、长度恰为 32 字节；PBKDF2-HMAC-SHA256 派生值，不是明文 |
+| `kdf_algorithm` | TEXT | 非空且必须为 `PBKDF2-HMAC-SHA256`；固定当前唯一支持算法 |
+| `kdf_iterations` | INTEGER | 非空，`CHECK BETWEEN 100000 AND 10000000`；服务新写入使用 210000 次迭代，测试验证该值 |
+| `is_active` | INTEGER | 非空、默认 1、仅 0/1；停用后认证失败。当前未实现账号管理界面，停用能力由服务/仓储测试验证 |
+| `created_at_utc_ms` | INTEGER | 非空，UTC Unix 毫秒且 `>=0` |
+| `updated_at_utc_ms` | INTEGER | 非空，`>= created_at_utc_ms`；服务插入时与创建时间一致，成功登录只更新最近登录列；修改昵称、密码或手机号时更新此列，不虚写最近登录时间 |
+| `last_login_at_utc_ms` | INTEGER | 可空；无成功登录为 NULL，否则 `>= created_at_utc_ms`。只有成功认证后更新，失败/停用/错角色不更新 |
+
+表是 `STRICT`。v3 的 `CREATE UNIQUE INDEX ux_app_users_phone_number ON app_users(phone_number) WHERE phone_number IS NOT NULL` 保证非空手机号不重复绑定，同时允许多个未绑定账号。SQLite CHECK、唯一约束和迁移升级通过 `tst_auth` 的 v1/v2 升级、非法 BLOB/枚举/重复/手机号格式、失败回滚与重绑释放等测试验证；`tst_auth` 还验证相同明文密码的两账号各有不同随机盐/不同派生结果、散列与盐栏均不含明文、首次管理员与普通注册的角色安全、错密码/错角色/停用统一拒绝及成功后最近登录时间已写。昵称、手机号脱敏、唯一/重绑、改密重新加盐与旧密码失效、失败不落库也由服务与 Qt 界面测试验证。v3 备份与恢复由 `tst_storage` 覆盖，账号行及新增列计入一致的备份清单。
+
+系统从空库启动且没有管理员时，只能通过 `bootstrapAdministrator`（UI 首次入口“注册管理员账号”）创建首位管理员；之后 `registerUser`（UI“注册用户账号”）只创建 `USER`，不能提权或创建第二管理员。注册使用即时事务二次检查，普通注册在管理员出现前失败。登录后可在 `AccountSettingsDialog` 改本人昵称、密码、绑定本机手机号或退出返回登录页；服务按当前账号 ID 更新并验证旧密码。认证和设置的契约、界面与证据见 [本地账号注册、登录与账户设置](authentication.md)。管理员用户管理、注销账号、短信验证或通过手机号找回/重置密码尚未实现；手机号唯一只是本机资料约束。

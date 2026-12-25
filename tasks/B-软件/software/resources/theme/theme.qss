@@ -546,3 +546,693 @@ QLabel#toast {
     font-size: 13px;
     font-weight: 500;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Local account gate (native QMainWindow / QDialog)                           */
+/* -------------------------------------------------------------------------- */
+
+QFrame#authBrandMark {
+    background-color: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1,
+                                      stop: 0 #2E6BFF, stop: 0.58 #2F97F3, stop: 1 #20BCC7);
+    border: 1px solid rgba(255, 255, 255, 40);
+    border-radius: 16px;
+}
+
+QLabel[role="authBrand"] {
+    color: #FFFFFF;
+    font-size: 28px;
+    font-weight: 700;
+}
+
+QLabel[role="authBrandEn"] {
+    color: #8BE5DF;
+    font-family: "Segoe UI", sans-serif;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+QLabel[role="authHeroTitle"] {
+    color: #FFFFFF;
+    font-size: 36px;
+    font-weight: 700;
+}
+
+QLabel[role="authHeroBody"] {
+    color: #BFD4E9;
+    font-size: 14px;
+}
+
+QLabel[role="authPromise"] {
+    color: #9DD9E4;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QLabel[role="authVersion"] {
+    color: #6F91B4;
+    font-family: "Segoe UI", "Microsoft YaHei UI";
+    font-size: 10px;
+    font-weight: 600;
+}
+
+QFrame#authCard {
+    background-color: #FFFFFF;
+    border: 1px solid #EBF0F8;
+    border-radius: 28px;
+}
+
+QLabel[role="authLocalTag"] {
+    color: #8496B1;
+    font-size: 12px;
+}
+
+QLabel[role="authTitle"] {
+    color: #122744;
+    font-size: 29px;
+    font-weight: 700;
+}
+
+QLabel[role="authSubtitle"] {
+    color: #778AA6;
+    font-size: 13px;
+}
+
+QLabel[role="authFieldLabel"] {
+    color: #294369;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+QLineEdit[authField="true"] {
+    background-color: #F6F9FE;
+    color: #152D4E;
+    border: 1px solid #DDE8F6;
+    border-radius: 14px;
+    padding: 0 16px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 15px;
+    selection-background-color: #2E6BFF;
+    selection-color: #FFFFFF;
+}
+
+QLineEdit[authField="true"]:hover {
+    border-color: #C5D8F3;
+    background-color: #F9FBFF;
+}
+
+QLineEdit[authField="true"]:focus {
+    background-color: #FFFFFF;
+    border: 2px solid #5089F7;
+    padding: 0 15px;
+}
+
+QPushButton#adminLoginButton {
+    background-color: #F1F6FF;
+    color: #245CCB;
+    border: 1px solid #C9DCF8;
+    border-radius: 14px;
+    padding: 0 10px;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+QPushButton#adminLoginButton:hover {
+    background-color: #E6F0FF;
+    border-color: #A6C4F4;
+}
+
+QPushButton#adminLoginButton:pressed {
+    background-color: #D8E8FF;
+}
+
+QPushButton#adminLoginButton:focus {
+    border: 2px solid #7EA8F5;
+}
+
+QPushButton#userLoginButton {
+    background-color: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0.6,
+                                      stop: 0 #2F6BFF, stop: 0.58 #2A8DF2, stop: 1 #1CB2C6);
+    color: #FFFFFF;
+    border: none;
+    border-radius: 14px;
+    padding: 0 10px;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+QPushButton#userLoginButton:hover {
+    background-color: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0.6,
+                                      stop: 0 #3A78FF, stop: 0.58 #369CF6, stop: 1 #28C0D2);
+}
+
+QPushButton#userLoginButton:pressed {
+    background-color: #2462DE;
+}
+
+QPushButton#userLoginButton:focus {
+    border: 2px solid #B9F1F2;
+}
+
+QLabel[role="authModeLabel"] {
+    color: #8A9AB1;
+    font-size: 12px;
+}
+
+QPushButton#registerLinkButton {
+    background-color: transparent;
+    color: #2565D5;
+    border: none;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+QPushButton#registerLinkButton:hover {
+    color: #0B8FA7;
+}
+
+QPushButton#registerLinkButton:focus {
+    color: #0B8FA7;
+    border-bottom: 1px solid #58C7D3;
+}
+
+QDialog#accountDialog {
+    background-color: #F1F6FC;
+}
+
+QDialog#accountDialog QFrame#accountDialogCard {
+    background-color: #FFFFFF;
+    border: 1px solid #E2EAF5;
+    border-radius: 24px;
+}
+
+QDialog#accountDialog QLabel[role="authDialogEyebrow"] {
+    color: #1A8A9C;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+QDialog#accountDialog QLabel[role="authDialogTitle"] {
+    color: #132746;
+    font-size: 24px;
+    font-weight: 700;
+}
+
+QDialog#accountDialog QLabel[role="authDialogSubtitle"] {
+    color: #7387A4;
+    font-size: 13px;
+}
+
+QDialog#accountDialog QLabel[role="authFieldLabel"] {
+    color: #294369;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+QDialog#accountDialog QLineEdit {
+    background-color: #F6F9FE;
+    color: #152D4E;
+    border: 1px solid #DDE8F6;
+    border-radius: 13px;
+    padding: 0 14px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 14px;
+    selection-background-color: #2E6BFF;
+    selection-color: #FFFFFF;
+}
+
+QDialog#accountDialog QLineEdit:hover {
+    border-color: #C5D8F3;
+}
+
+QDialog#accountDialog QLineEdit:focus {
+    background-color: #FFFFFF;
+    border: 2px solid #5089F7;
+    padding: 0 13px;
+}
+
+/* Signed-in user badge and account settings                                 */
+QPushButton#userMenuButton {
+    background-color: rgba(255, 255, 255, 20);
+    border: 1px solid rgba(142, 204, 240, 45);
+    border-radius: 16px;
+    padding: 0;
+    text-align: left;
+}
+
+QPushButton#userMenuButton:hover {
+    background-color: rgba(255, 255, 255, 36);
+    border-color: rgba(112, 215, 244, 125);
+}
+
+QPushButton#userMenuButton:pressed {
+    background-color: rgba(4, 19, 40, 105);
+}
+
+QPushButton#userMenuButton:focus {
+    border-color: #70D7F4;
+}
+
+QLabel#userAvatarLabel {
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 #2E6BFF, stop:1 #22B8D0);
+    border: 2px solid rgba(199, 237, 255, 120);
+    border-radius: 18px;
+    color: #FFFFFF;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+QLabel#userNicknameLabel {
+    background-color: transparent;
+    color: #F2F8FF;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+QLabel#userRoleLabel {
+    background-color: transparent;
+    color: #A4C9E8;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+QLabel#userMenuChevron {
+    background-color: transparent;
+    color: #8EB9DB;
+    font-size: 19px;
+}
+
+QDialog#accountSettingsDialog {
+    background-color: #E9F1FA;
+}
+
+QFrame#settingsShell {
+    background-color: #FFFFFF;
+    border: 1px solid #DCE8F5;
+    border-radius: 26px;
+}
+
+QFrame#settingsProfilePane {
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 #0B1830, stop:0.52 #102C4B, stop:1 #124A5B);
+    border: none;
+    border-top-left-radius: 25px;
+    border-bottom-left-radius: 25px;
+}
+
+QWidget#settingsContent {
+    background-color: transparent;
+}
+
+QLabel[role="settingsEyebrow"] {
+    background-color: transparent;
+    color: #86DDE9;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+QLabel#settingsAvatar {
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 #3478FF, stop:1 #21BDC7);
+    border: 3px solid rgba(199, 237, 255, 120);
+    border-radius: 41px;
+    color: #FFFFFF;
+    font-size: 29px;
+    font-weight: 700;
+}
+
+QLabel[role="settingsProfileName"] {
+    background-color: transparent;
+    color: #F6FAFF;
+    font-size: 20px;
+    font-weight: 700;
+}
+
+QLabel[role="settingsRoleBadge"] {
+    background-color: rgba(125, 222, 240, 36);
+    color: #CCF8FF;
+    border: 1px solid rgba(125, 222, 240, 90);
+    border-radius: 14px;
+    padding: 0 13px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QLabel[role="settingsProfileMeta"] {
+    background-color: transparent;
+    color: #A8C3DF;
+    font-size: 12px;
+}
+
+QLabel[role="settingsSecurityHint"] {
+    background-color: transparent;
+    color: #86A8C8;
+    font-size: 11px;
+}
+
+QPushButton#settingsLogoutButton {
+    background-color: rgba(236, 102, 124, 45);
+    color: #FFD3DA;
+    border: 1px solid rgba(255, 148, 166, 80);
+    border-radius: 13px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+QPushButton#settingsLogoutButton:hover {
+    background-color: rgba(236, 102, 124, 82);
+    color: #FFFFFF;
+    border-color: rgba(255, 160, 176, 135);
+}
+
+QPushButton#settingsLogoutButton:pressed {
+    background-color: rgba(207, 76, 100, 105);
+}
+
+QPushButton#settingsLogoutButton:focus {
+    border-color: #FFA9B8;
+}
+
+QLabel[role="settingsTitle"] {
+    background-color: transparent;
+    color: #132746;
+    font-size: 26px;
+    font-weight: 700;
+}
+
+QLabel[role="settingsSubtitle"] {
+    background-color: transparent;
+    color: #7387A4;
+    font-size: 13px;
+}
+
+QPushButton#settingsCloseButton {
+    background-color: transparent;
+    color: #8A9DB8;
+    border: none;
+    border-radius: 17px;
+    padding: 0 0 3px 0;
+    font-size: 24px;
+    font-weight: 500;
+}
+
+QPushButton#settingsCloseButton:hover {
+    background-color: #EAF2FE;
+    color: #2565D5;
+}
+
+QPushButton#settingsCloseButton:pressed {
+    background-color: #DCE9FB;
+}
+
+QTabBar#settingsTabs {
+    background-color: transparent;
+    qproperty-drawBase: false;
+}
+
+QTabBar#settingsTabs::tab {
+    background-color: transparent;
+    color: #758BA8;
+    border: none;
+    border-radius: 11px;
+    padding: 9px 19px;
+    margin-right: 7px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QTabBar#settingsTabs::tab:hover {
+    background-color: #F1F6FD;
+    color: #365C91;
+}
+
+QTabBar#settingsTabs::tab:selected {
+    background-color: #E4EFFF;
+    color: #2365D6;
+    font-weight: 700;
+}
+
+QStackedWidget#settingsPages {
+    background-color: transparent;
+    border: none;
+}
+
+QLabel[role="settingsHint"] {
+    background-color: transparent;
+    color: #4D6484;
+    font-size: 13px;
+}
+
+QLabel[role="settingsFieldLabel"] {
+    background-color: transparent;
+    color: #294369;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+QLabel[role="settingsCounter"] {
+    background-color: transparent;
+    color: #8095B0;
+    font-size: 12px;
+}
+
+QLabel[role="settingsFieldTip"] {
+    background-color: transparent;
+    color: #8296B2;
+    font-size: 12px;
+}
+
+QLabel[role="settingsMessage"] {
+    background-color: transparent;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QDialog#accountSettingsDialog QLineEdit {
+    background-color: #F6F9FE;
+    color: #152D4E;
+    border: 1px solid #DDE8F6;
+    border-radius: 12px;
+    padding: 0 13px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 14px;
+    selection-background-color: #2E6BFF;
+    selection-color: #FFFFFF;
+}
+
+QDialog#accountSettingsDialog QLineEdit:hover {
+    border-color: #C5D8F3;
+}
+
+QDialog#accountSettingsDialog QLineEdit:focus {
+    background-color: #FFFFFF;
+    border: 2px solid #5089F7;
+    padding: 0 12px;
+}
+
+QDialog#accountSettingsDialog QPushButton[settingsAction="primary"] {
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 #2E6BFF, stop:1 #1DA8DF);
+    color: #FFFFFF;
+    border: none;
+    border-radius: 12px;
+    padding: 0;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+QDialog#accountSettingsDialog QPushButton[settingsAction="primary"]:hover {
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 #245FEA, stop:1 #159CD3);
+}
+
+QDialog#accountSettingsDialog QPushButton[settingsAction="primary"]:pressed {
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 #1D50CF, stop:1 #0F87BA);
+}
+
+QDialog#accountSettingsDialog QPushButton[settingsAction="primary"]:focus {
+    border: 2px solid #B5D6FF;
+}
+
+QFrame#settingsPhoneStatusCard {
+    background-color: #F4F9FF;
+    border: 1px solid #E0ECFA;
+    border-radius: 13px;
+}
+
+QLabel[role="settingsPhoneCaption"] {
+    background-color: transparent;
+    color: #7188A5;
+    font-size: 12px;
+}
+
+QLabel[role="settingsPhoneStatus"] {
+    background-color: transparent;
+    color: #205B9E;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Step 04 — native local teaching directory                                  */
+/* -------------------------------------------------------------------------- */
+
+QLineEdit[directoryField="true"] {
+    background-color: #F7FAFE;
+    color: #152D4E;
+    border: 1px solid #D9E5F4;
+    border-radius: 11px;
+    padding: 0 12px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 13px;
+    selection-background-color: #2E6BFF;
+    selection-color: #FFFFFF;
+}
+
+QLineEdit[directoryField="true"]:hover {
+    border-color: #BCCFEB;
+    background-color: #FFFFFF;
+}
+
+QLineEdit[directoryField="true"]:focus {
+    border: 2px solid #5089F7;
+    background-color: #FFFFFF;
+    padding: 0 11px;
+}
+
+QLabel[role="directoryFieldLabel"] {
+    background-color: transparent;
+    color: #294369;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+QLabel[role="directoryCounter"] {
+    background-color: transparent;
+    color: #8296B0;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+QLabel[role="directoryCounter"][state="error"] {
+    color: #D05A5A;
+    font-weight: 700;
+}
+
+QLabel[role="directoryMessage"] {
+    background-color: transparent;
+    color: #8296B0;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+QLabel[role="directoryMessage"][state="error"] {
+    color: #D05A5A;
+    font-weight: 600;
+}
+
+QLabel[role="directoryMessage"][state="success"] {
+    color: #168B76;
+    font-weight: 600;
+}
+
+QLabel[role="directoryMessage"][state="info"] {
+    color: #2D6ADB;
+    font-weight: 600;
+}
+
+QScrollArea[directoryList="true"] {
+    background-color: transparent;
+    border: none;
+}
+
+QScrollArea[directoryList="true"] > QWidget > QWidget {
+    background-color: transparent;
+}
+
+QWidget[directoryListHost="true"] {
+    background-color: transparent;
+}
+
+QScrollArea[directoryList="true"] QScrollBar:vertical {
+    width: 7px;
+    margin: 2px 0 2px 1px;
+    background-color: transparent;
+    border: none;
+}
+
+QScrollArea[directoryList="true"] QScrollBar::handle:vertical {
+    min-height: 26px;
+    background-color: #CBD9EC;
+    border: none;
+    border-radius: 3px;
+}
+
+QScrollArea[directoryList="true"] QScrollBar::handle:vertical:hover {
+    background-color: #A9C0E3;
+}
+
+QScrollArea[directoryList="true"] QScrollBar::add-line:vertical,
+QScrollArea[directoryList="true"] QScrollBar::sub-line:vertical {
+    height: 0;
+    background-color: transparent;
+    border: none;
+}
+
+QScrollArea[directoryList="true"] QScrollBar::add-page:vertical,
+QScrollArea[directoryList="true"] QScrollBar::sub-page:vertical {
+    background-color: transparent;
+}
+
+QFrame#directoryRow {
+    background-color: #F8FAFD;
+    border: 1px solid #E7EEF8;
+    border-radius: 12px;
+}
+
+QFrame#directoryRow:hover {
+    background-color: #F3F8FF;
+    border-color: #D5E3F7;
+}
+
+QFrame#directoryRow[inactive="true"] {
+    background-color: #FAFBFD;
+    border-color: #EDF1F6;
+}
+
+QLabel[role="directoryName"] {
+    background-color: transparent;
+    color: #1F375A;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+QLabel[role="directoryMeta"] {
+    background-color: transparent;
+    color: #8093AC;
+    font-size: 11px;
+    font-weight: 500;
+}
+
+QLabel[role="directoryEmptyTitle"] {
+    background-color: transparent;
+    color: #284369;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+QLabel[role="directoryEmptyBody"] {
+    background-color: transparent;
+    color: #7E93AF;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+QLabel[role="directoryLoadError"] {
+    background-color: transparent;
+    color: #C25B58;
+    font-size: 12px;
+    font-weight: 600;
+}

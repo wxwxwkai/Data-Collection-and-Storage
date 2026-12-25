@@ -25,8 +25,8 @@ endif()
 set(PULSELAB_RESOURCES "${CMAKE_CURRENT_SOURCE_DIR}/resources/resources.qrc")
 
 # ---------------------------------------------------------------------------
-# Non-UI modules. These are deliberately metadata-only skeletons: step 02
-# does not open a database, touch a serial port, or generate measurements.
+# Non-UI modules. The UI preview does not open a serial port or generate
+# measurements; the storage module owns its local SQLite data file.
 # ---------------------------------------------------------------------------
 qt_add_library(pulselab_domain STATIC
     src/domain/module_descriptor.h
@@ -39,8 +39,25 @@ target_link_libraries(pulselab_domain PUBLIC Qt6::Core)
 qt_add_library(pulselab_storage STATIC
     src/storage/storage_service.h
     src/storage/storage_service.cpp
+    src/storage/storage_error.h
+    src/storage/storage_error.cpp
+    src/storage/storage_paths.h
+    src/storage/storage_paths.cpp
+    src/storage/storage_types.h
+    src/storage/migrations.h
+    src/storage/migrations.cpp
+    src/storage/database.h
+    src/storage/database.cpp
+    src/storage/storage_repository.h
+    src/storage/storage_repository.cpp
+    src/storage/account_repository.h
+    src/storage/account_repository.cpp
+    src/storage/backup_service.h
+    src/storage/backup_service.cpp
+    db/db.qrc
 )
 target_link_libraries(pulselab_storage PUBLIC pulselab_domain Qt6::Core Qt6::Sql)
+target_include_directories(pulselab_storage PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 qt_add_library(pulselab_datasource STATIC
     src/datasource/data_source.h
@@ -57,6 +74,12 @@ target_link_libraries(pulselab_processing PUBLIC pulselab_domain Qt6::Core)
 qt_add_library(pulselab_services STATIC
     src/services/services_catalog.h
     src/services/services_catalog.cpp
+    src/services/password_hasher.h
+    src/services/password_hasher.cpp
+    src/services/auth_service.h
+    src/services/auth_service.cpp
+    src/services/subject_device_service.h
+    src/services/subject_device_service.cpp
 )
 target_link_libraries(pulselab_services PUBLIC
     pulselab_domain pulselab_storage pulselab_datasource pulselab_processing Qt6::Core
@@ -70,6 +93,16 @@ qt_add_library(pulselab_ui STATIC
     src/ui/theme.cpp
     src/ui/main_window.h
     src/ui/main_window.cpp
+    src/ui/moc_main_window.cpp
+    src/ui/login_window.h
+    src/ui/login_window.cpp
+    src/ui/moc_login_window.cpp
+    src/ui/application_controller.h
+    src/ui/application_controller.cpp
+    src/ui/moc_application_controller.cpp
+    src/ui/account_settings_dialog.h
+    src/ui/account_settings_dialog.cpp
+    src/ui/moc_account_settings_dialog.cpp
     src/ui/widgets/icon_label.h
     src/ui/widgets/icon_label.cpp
     src/ui/widgets/ui_kit.h
@@ -78,12 +111,15 @@ qt_add_library(pulselab_ui STATIC
     src/ui/widgets/page_header.cpp
     src/ui/widgets/sidebar.h
     src/ui/widgets/sidebar.cpp
+    src/ui/moc_sidebar.cpp
     src/ui/widgets/visual_widgets.h
     src/ui/widgets/visual_widgets.cpp
     src/ui/pages/page.h
     src/ui/pages/page.cpp
+    src/ui/moc_page.cpp
     src/ui/pages/subject_device_page.h
     src/ui/pages/subject_device_page.cpp
+    src/ui/pages/subject_device_directory.cpp
     src/ui/pages/connection_page.h
     src/ui/pages/connection_page.cpp
     src/ui/pages/monitoring_page.h
@@ -96,6 +132,11 @@ qt_add_library(pulselab_ui STATIC
     src/ui/pages/report_page.cpp
 )
 target_include_directories(pulselab_ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_include_directories(pulselab_ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ui")
+# The source path contains non-ASCII characters. MSBuild's AUTOMOC helper
+# cannot spawn moc here, so all meta-object sources for this library are
+# generated explicitly with Qt 6.8.3 from the headers and checked in.
+set_target_properties(pulselab_ui PROPERTIES AUTOMOC OFF)
 target_link_libraries(pulselab_ui PUBLIC
     pulselab_domain Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg Qt6::PrintSupport Qt6::Sql
 )
@@ -110,12 +151,22 @@ set_target_properties(PulseLab PROPERTIES
     OUTPUT_NAME "PulseLab"
 )
 
+# Console administration tool: initialize/query the local store, create a
+# consistent online backup, validate it, or restore into an empty data root.
+qt_add_executable(pulselab_db
+    src/tools/pulselab_db.cpp
+)
+target_link_libraries(pulselab_db PRIVATE pulselab_storage Qt6::Core Qt6::Sql)
+set_target_properties(pulselab_db PROPERTIES OUTPUT_NAME "pulselab_db")
+
 include(CTest)
 if(BUILD_TESTING)
     qt_add_executable(tst_ui_smoke
         tests/tst_ui_smoke.cpp
         "${PULSELAB_RESOURCES}"
     )
+    # tests/tst_ui_smoke.moc is generated explicitly for the same reason.
+    set_target_properties(tst_ui_smoke PROPERTIES AUTOMOC OFF)
     target_link_libraries(tst_ui_smoke PRIVATE
         pulselab_ui pulselab_services Qt6::Test Qt6::Widgets
     )
@@ -123,6 +174,58 @@ if(BUILD_TESTING)
     set_tests_properties(pulse_ui_smoke PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1"
         TIMEOUT 60
+    )
+
+    qt_add_executable(tst_auth
+        tests/tst_auth.cpp
+        tests/tst_auth.h
+        tests/tst_auth_moc.cpp
+        "${PULSELAB_RESOURCES}"
+    )
+    set_target_properties(tst_auth PROPERTIES AUTOMOC OFF)
+    target_link_libraries(tst_auth PRIVATE
+        pulselab_ui pulselab_services pulselab_storage Qt6::Test Qt6::Widgets Qt6::Sql
+    )
+    target_include_directories(tst_auth PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    add_test(NAME pulse_auth COMMAND tst_auth)
+    set_tests_properties(pulse_auth PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1"
+        TIMEOUT 120
+    )
+
+    qt_add_executable(tst_directory
+        tests/tst_directory.cpp
+        tests/tst_directory.h
+        tests/tst_directory_moc.cpp
+        "${PULSELAB_RESOURCES}"
+    )
+    set_target_properties(tst_directory PROPERTIES AUTOMOC OFF)
+    target_link_libraries(tst_directory PRIVATE
+        pulselab_ui pulselab_services pulselab_storage Qt6::Test Qt6::Widgets Qt6::Sql
+    )
+    target_include_directories(tst_directory PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    add_test(NAME pulse_directory COMMAND tst_directory)
+    set_tests_properties(pulse_directory PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1"
+        TIMEOUT 90
+    )
+
+    qt_add_executable(tst_storage
+        tests/tst_storage.h
+        tests/tst_storage.cpp
+        tests/tst_storage_moc.cpp
+    )
+    # Keep the test independent of AUTOMOC in source trees whose path contains
+    # non-ASCII characters. tests/tst_storage_moc.cpp is generated by moc 6.8.3.
+    set_target_properties(tst_storage PROPERTIES AUTOMOC OFF)
+    target_link_libraries(tst_storage PRIVATE
+        pulselab_storage Qt6::Test Qt6::Core Qt6::Sql
+    )
+    target_include_directories(tst_storage PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    add_test(NAME pulse_storage COMMAND tst_storage)
+    set_tests_properties(pulse_storage PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 120
     )
 
     # Developer utility: renders the real QWidget pages into PNG files for

@@ -126,7 +126,9 @@ switch ($Action) {
         exit $LASTEXITCODE
     }
     "test" {
-        Invoke-Build "tst_ui_smoke"
+        foreach ($testTarget in @("tst_ui_smoke", "tst_auth", "tst_directory", "tst_storage")) {
+            Invoke-Build $testTarget
+        }
         Enable-QtRuntime
         $env:QT_QPA_PLATFORM = "offscreen"
         $env:QT_SCALE_FACTOR = "1"

@@ -1,7 +1,13 @@
-#include "ui/main_window.h"
+#include "services/auth_service.h"
+#include "services/subject_device_service.h"
+#include "storage/database.h"
+#include "ui/application_controller.h"
 #include "ui/theme.h"
 
 #include <QApplication>
+#include <QMessageBox>
+
+#include <memory>
 
 int main(int argc, char *argv[])
 {
@@ -12,7 +18,21 @@ int main(int argc, char *argv[])
 
     pulselab::ui::theme::apply(app);
 
-    pulselab::ui::MainWindow window;
-    window.show();
+    pulselab::storage::StorageError storageError;
+    std::unique_ptr<pulselab::storage::Database> database =
+        pulselab::storage::Database::open(
+            pulselab::storage::StorageLocations::fromEnvironment(), &storageError);
+    if (!database) {
+        QMessageBox::critical(
+            nullptr, QStringLiteral("脉迹 PulseLab"),
+            QStringLiteral("无法打开本地数据，程序不能启动。\n\n%1\n%2")
+                .arg(storageError.code, storageError.message));
+        return 1;
+    }
+
+    pulselab::services::AuthService auth(*database);
+    pulselab::services::SubjectDeviceService directory(*database);
+    pulselab::ui::ApplicationController controller(auth, &directory);
+    controller.start();
     return app.exec();
 }
