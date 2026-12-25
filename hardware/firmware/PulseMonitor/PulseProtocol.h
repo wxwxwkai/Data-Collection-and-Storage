@@ -48,11 +48,14 @@ class Monitor {
   unsigned hz = 100, boot = 0, fault = 0, announced = 0;
   bool running = false, identified = false, adcReady = false;
 
-  bool enqueue(const char *body) {
+  bool plotting = false;
+
+  bool enqueue(const char *body, bool numeric = false) {
     if (used == capacity) return false;
     Frame &frame = queue[(head + used) % capacity];
-    int n = snprintf(frame.bytes, sizeof(frame.bytes), "@%s*%04X\n",
-                     body, unsigned(crc(body)));
+    int n = numeric ? snprintf(frame.bytes, sizeof(frame.bytes), "%s\n", body)
+                    : snprintf(frame.bytes, sizeof(frame.bytes), "@%s*%04X\n",
+                               body, unsigned(crc(body)));
     if (n <= 0 || n > 128) return false;
     frame.size = size_t(n);
     ++used;
@@ -108,7 +111,7 @@ class Monitor {
 
     uint64_t now = io.now();
     if (hello) {
-      snprintf(response, sizeof(response), "I,1,%lu,%s,%08X,1.0.0,%u,%u,%llu",
+      snprintf(response, sizeof(response), "I,1,%lu,%s,%08X,1.1.0,%u,%u,%llu",
                (unsigned long)id, io.device, boot, hz, unsigned(running),
                (unsigned long long)now);
     } else {
@@ -155,6 +158,21 @@ class Monitor {
     }
     input[length] = 0;
     length = 0;
+    // 绘图器专用指令，正式采集期间不允许抢占。复位后默认回到协议模式。
+    if (!strcmp(input, "@PLOT")) {
+      if (!running && !plotting && identified && adcReady) {
+        plotting = true;
+        due = now + 1000000 / hz;
+      }
+      return;
+    }
+    if (!strcmp(input, "@NORMAL")) {
+      if (plotting) {
+        plotting = false;
+        heartbeat = now;
+      }
+      return;
+    }
     char *star = strchr(input + 1, '*');
     if (!star || strlen(star + 1) != 4) {
       ++discarded;
@@ -167,6 +185,11 @@ class Monitor {
       ++discarded;
       return;
     }
+    // 上位机重新发送有效协议帧时自动恢复，避免绘图器关闭后无法握手。
+    if (plotting && !strncmp(input + 1, "C,1,", 4)) {
+      plotting = false;
+      heartbeat = now + 1000000;
+    }
     command(input + 1);
   }
 
@@ -178,18 +201,22 @@ class Monitor {
     }
     char body[96];
     if (!adcReady) fault |= 1;
-    if (running && now >= due) {
+    if ((running || plotting) && now >= due) {
       const unsigned period = 1000000 / hz;
       // 跳过已经错过的时隙，绝不突发补发旧样本。
       uint64_t missed = (now - due) / period;
       if (missed) fault |= 2;
       due += (missed + 1) * period;
-      seq += uint32_t(missed);
-      uint32_t slot = seq++;
+      uint32_t slot = seq + uint32_t(missed);
+      if (!plotting) seq = slot + 1;
       uint64_t stamp = io.now();
       int raw = io.sample();
       if (raw < 0 || raw > 4095) fault |= 1;
       else if (used >= capacity - 2) fault |= 2;
+      else if (plotting) {
+        snprintf(body, sizeof(body), "%d", raw);
+        enqueue(body, true);
+      }
       else {
         unsigned flag = raw == 0 ? 1 : (raw == 4095 ? 2 : 0);
         snprintf(body, sizeof(body), "D,1,%08X,%lu,%llu,%d,%u", boot,
@@ -197,6 +224,7 @@ class Monitor {
         if (!enqueue(body)) fault |= 2;
       }
     }
+    if (plotting) return;
     now = io.now();
     bool periodic = now >= heartbeat;
     if ((periodic || announced != fault) && used < capacity - 1) {
