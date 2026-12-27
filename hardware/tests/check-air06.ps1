@@ -1,7 +1,8 @@
 # 独立检查导出的 AIR-06 文本，校验算法不调用固件代码。
 param(
     [Parameter(Mandatory)][string]$Path,
-    [Parameter(Mandatory)][ValidateSet(50,100)][int]$Hz
+    [Parameter(Mandatory)][ValidateSet(50,100)][int]$Hz,
+    [switch]$ExportReplay
 )
 $ErrorActionPreference = 'Stop'
 $table = foreach ($index in 0..255) {
@@ -12,6 +13,8 @@ $table = foreach ($index in 0..255) {
     }
     $value
 }
+$samples = [Collections.Generic.List[object]]::new()
+$gaps = [Collections.Generic.List[object]]::new()
 $next = 0
 $opened = $false
 $disconnected = $false
@@ -65,6 +68,15 @@ for ($i = 1; $i -lt $lines.Count; $i++) {
     $flag = if ($raw -eq 0) { 1 } elseif ($raw -eq 4095) { 2 } else { 0 }
     $stamp = ($next+1)*1000000L/$Hz
     if ($line[0] -ne '<' -or $body -cne "D,1,1234ABCD,$next,$stamp,$raw,$flag") { throw "采样帧错误 $body" }
+    if ($ExportReplay) {
+        # 缺口用首个缺失槽到下一个有效槽的时间区间表示，序号两端均包含。
+        $last = if ($samples.Count) { $samples[-1].seq } else { -1 }
+        if ($next -gt $last+1) {
+            $gaps.Add([ordered]@{missing_from_seq=$last+1; missing_to_seq=$next-1
+                start_offset_ms=($last+2)*1000/$Hz; end_offset_ms=$stamp/1000})
+        }
+        $samples.Add([ordered]@{seq=$next; offset_ms=$stamp/1000; raw_adc=$raw; device_status="ADC_FLAG_$flag"})
+    }
     $next++
     if ($next % $Hz -eq 0 -or $next -eq 100*$Hz+2 -or $next -eq 101*$Hz+1) {
         $fault = if ($next -gt 100*$Hz -and $next -le 101*$Hz) { 2 } else { 0 }
@@ -77,3 +89,14 @@ $expected = @('>C,1,1,HELLO','<I,1,1,SIM00001,1234ABCD,0.0.0,100,0,0',
     '>C,1,5,STOP',"<A,1,5,STOP,$Hz,0,$(164*$Hz)")
 if (!$opened -or $next -ne 164*$Hz -or ($expected -join '|') -cne ($control -join '|')) { throw '会话边界或命令应答错误' }
 Write-Output "$Path  样本数 $(160*$Hz-1)，逐帧校验通过"
+
+if ($ExportReplay) {
+    if ($samples.Count -ne 160*$Hz-1 -or $gaps.Count -ne 2) { throw '导出样本或缺口数量错误' }
+    $json = [IO.Path]::ChangeExtension($Path,'.json')
+    if (Test-Path -LiteralPath $json) { throw "目标已存在 $json" }
+    [ordered]@{
+        format='pulselab.synthetic-replay'; formatVersion=1; origin='SIMULATED'; synthetic=$true
+        scenario="AIR-06-$Hz"; sampling_rate_hz=$Hz; samples=$samples; gaps=$gaps
+    } | ConvertTo-Json -Depth 5 -Compress | Set-Content -LiteralPath $json -Encoding utf8NoBOM
+    Write-Output "合成回放 $json"
+}

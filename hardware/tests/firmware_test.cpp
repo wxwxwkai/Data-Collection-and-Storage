@@ -82,14 +82,15 @@ int main() {
     busy.feed(frame("C,1," + std::to_string(i) + ",START"));
   assert(busy.drain().find(frame("N,1,8,BUSY")) != string::npos);
 
-  // 模拟两个完整的一分钟窗口，逐帧验证序号、原码、时间戳及心跳。
+  // 两档分别模拟半小时，逐帧验证序号、原码、时间戳及心跳。
+  constexpr unsigned seconds = 1800;
   Rig steady;
   steady.request("C,1,1,START", "A,1,1,START,100,1,0");
   unsigned seq = 0;
   uint64_t stamp = 0;
   for (unsigned hz : {100u, 50u}) {
-    if (hz == 50) steady.request("C,1,2,RATE,50","A,1,2,RATE,50,1,6000");
-    for (unsigned i = 0; i < 60 * hz; ++i) {
+    if (hz == 50) steady.request("C,1,2,RATE,50","A,1,2,RATE,50,1," + std::to_string(100 * seconds));
+    for (unsigned i = 0; i < seconds * hz; ++i) {
       stamp += 1000000 / hz;
       steady.at(stamp);
       string expected = frame("D,1,1234ABCD," + std::to_string(seq++) + "," +
@@ -100,6 +101,16 @@ int main() {
       assert(steady.drain() == expected);
     }
   }
+  steady.request("C,1,3,STOP", "A,1,3,STOP,50,0," + std::to_string(150 * seconds));
+  // 整个停发区间跨越序号上限，下一槽必须按无符号 32 位回绕。
+  Rig wrap;
+  wrap.request("C,1,1,START", "A,1,1,START,100,1,0");
+  wrap.at(42949672960000ULL);
+  assert(wrap.drain() == frame("D,1,1234ABCD,4294967295,42949672960000,2048,0") +
+         frame("S,1,1234ABCD,42949672960000,100,1,0,2"));
+  wrap.at(42949672970000ULL);
+  assert(wrap.drain() == frame("D,1,1234ABCD,0,42949672970000,2048,0") +
+         frame("S,1,1234ABCD,42949672970000,100,1,1,0"));
   // 绘图与正式采样共用定时器，绘图不消耗正式序号，也不混入状态帧。
   Rig plot;
   plot.io.limit = 1;

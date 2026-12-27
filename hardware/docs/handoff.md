@@ -22,7 +22,7 @@
 & ./hardware/tests/verify-offline.ps1
 ```
 
-脚本运行固件测试，在系统临时目录新建独立文件夹并输出两份 SIMULATED 文本路径。可将两个文本单独交 B，导入时标明 SIMULATED 和 REPLAY。输出用 SIM00001、0.0.0，生成器使用 1.1.0 固件状态机。另用[旧版边界样例](../tests/fixtures/SIMULATED-v1-draft1.txt)测坏 CRC、乱序、截断和复位，预期见协议第 4 节。
+脚本运行固件测试，在系统临时目录新建独立文件夹并输出两档 SIMULATED 文本和对应 JSON。文本供协议解析，B 的 ReplaySource 直接读取同名 JSON（pulselab.synthetic-replay v1）。JSON 将两处缺失分别记为单槽和四秒缺口，保留序号及相对时间，不传输真实串口控制事件。参见[A 端复核](../../acceptance/evidence/offline.md)。输出用 SIM00001、0.0.0，生成器使用 1.1.0 固件状态机。另用[旧版边界样例](../tests/fixtures/SIMULATED-v1-draft1.txt)测坏 CRC、乱序、截断和复位，预期见协议第 4 节。
 
 以 h 表示采样率，按槽号 seq 分段，左闭右开。D.us = (seq + 1) × 1000000 / h。按设备时间推进回放时钟，在 DISCONNECT 到 OPEN 之间推进 4 秒，不插值。文件不包含实际主机接收时间。
 

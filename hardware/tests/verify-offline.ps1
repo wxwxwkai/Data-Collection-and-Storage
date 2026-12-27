@@ -15,7 +15,7 @@ if (!$protocol.Contains("[固件 $fw]") -or !$build.Contains("启动标记、$fw
     !$cal.Contains("[串口协议 $draft]")) { throw '协议、烧录或校准说明与固件不一致' }
 foreach ($name in 'firmware_test','air06') {
     $exe = Join-Path $out.FullName "$name.exe"
-    & g++.exe -std=c++17 -Wall -Wextra -Werror -pedantic "$PSScriptRoot/$name.cpp" -o $exe
+    & g++.exe -std=c++17 -O2 -Wall -Wextra -Werror -pedantic "$PSScriptRoot/$name.cpp" -o $exe
     if ($LASTEXITCODE -ne 0) { throw "$name 编译失败" }
     if ($name -eq 'firmware_test') {
         & $exe
@@ -26,6 +26,6 @@ foreach ($name in 'firmware_test','air06') {
         $path = Join-Path $out.FullName "SIMULATED-AIR-06-$hz.txt"
         & $exe $hz | Set-Content -LiteralPath $path -Encoding ascii
         if ($LASTEXITCODE -ne 0) { throw "生成 $hz Hz 回放失败" }
-        & "$PSScriptRoot/check-air06.ps1" -Path $path -Hz $hz
+        & "$PSScriptRoot/check-air06.ps1" -Path $path -Hz $hz -ExportReplay
     }
 }
