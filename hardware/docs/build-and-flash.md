@@ -6,7 +6,7 @@
 
 烧录 1.1.0 后也可直接用 Arduino IDE 1.8.19。先关掉电脑端波形窗口，选择设备端口，按 Ctrl+Shift+L 打开串口绘图器，选择 115200 和「换行符」。发送 `@PLOT` 开始，发送 `@NORMAL` 退出后再关闭绘图器。若正式采集正在进行，先从原程序停止。绘图器若保留旧协议字段导致坐标压缩，保持绘图模式重新打开窗口，若开串口触发复位则再次发送 `@PLOT`。
 
-工程入口为 [PulseMonitor.ino](../firmware/PulseMonitor/PulseMonitor.ino)，必须保留同目录 [PulseProtocol.h](../firmware/PulseMonitor/PulseProtocol.h)。目标为经典 ESP32-WROOM-32 系列，协议见[串口 v1](../protocol/serial-v1.md)。固件 1.0.0 已交叉编译，未实板烧录或测量。
+工程入口为 [PulseMonitor.ino](../firmware/PulseMonitor/PulseMonitor.ino)，必须保留同目录 [PulseProtocol.h](../firmware/PulseMonitor/PulseProtocol.h)。目标为经典 ESP32-WROOM-32 系列，协议见[串口 v1](../protocol/serial-v1.md)。固件 1.1.0 已交叉编译，未实板烧录或测量。
 
 ## 一、Arduino IDE 选板与验证
 
@@ -27,7 +27,7 @@
 
 | 操作 | 完整输入 | 预期 |
 |---|---|---|
-| 查询身份 | `@C,1,1,HELLO*C470` | I 返回编号、启动标记、1.0.0、100、0 和微秒时刻 |
+| 查询身份 | `@C,1,1,HELLO*C470` | I 返回编号、启动标记、1.1.0、100、0 和微秒时刻 |
 | 配置 50 Hz | `@C,1,2,RATE,50*B0DF` | A 含 RATE,50,0,0 |
 | 启动 | `@C,1,3,START*E052` | A 后出现 D，相邻时刻约差 20000 µs |
 | 运行中改为 100 Hz | `@C,1,4,RATE,100*E1F7` | A 指明切换序号，此后间隔约 10000 µs |

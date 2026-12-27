@@ -1,5 +1,9 @@
 # 硬件接口变更记录
 
+## 2026-12-26 · FW-1.1.0 · 串口 1.0-draft.2 · 待双方确认
+
+补记固件的本地绘图扩展，同步握手、自检与校准引用。仅调试时使用 @PLOT 和 @NORMAL，正式采集期间均不能抢占采样。线版本仍为 1，正式命令、校验、字段、频率及校准判据沿用 draft.1。旧回放保留，合成身份仍用 0.0.0。参见[交接清单](handoff.md)和[验证记录](../tests/firmware-verification.md)。下方各条保留当日状态。
+
 ## 2026-12-24 · FW-1.0.0 · 已编译，未实测
 
 按已选串口 v1 草案和 GPIO34 接线实现 [Arduino 工程](../firmware/PulseMonitor/PulseMonitor.ino)。沿用原报文和判据。参见[编译与烧录说明](build-and-flash.md)和[验证记录](../tests/firmware-verification.md)。首板预分配 PLS00001，尚未写入实物。
