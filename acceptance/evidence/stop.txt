@@ -1,0 +1,18 @@
+状态=ERROR 原码=99 滤波=99 结果=9 缺口=0 告警=0 断流保留轮次=0
+integrity_check
+ok
+status|origin|input_mode|hz|raw_count|filtered_count|saved_gaps|alerts|acks
+RUNNING|SIMULATED|REPLAY|50|99|99|0|0|0
+results|valid|mean_bpm|invalid_with_value
+9|0||0
+segment|total|valid|alerts|first_valid_end
+初始对照|9|0|0|
+状态=ERROR 原码=199 滤波=199 结果=8 缺口=0 告警=0 断流保留轮次=0
+integrity_check
+ok
+status|origin|input_mode|hz|raw_count|filtered_count|saved_gaps|alerts|acks
+RUNNING|SIMULATED|REPLAY|100|199|199|0|0|0
+results|valid|mean_bpm|invalid_with_value
+8|0||0
+segment|total|valid|alerts|first_valid_end
+初始对照|8|0|0|
