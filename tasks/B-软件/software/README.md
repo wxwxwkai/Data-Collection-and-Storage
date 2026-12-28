@@ -174,4 +174,4 @@ Qt offscreen 环境可能打印 `QFontDatabase: Cannot find font directory` 警�
 - 不登记真实受测者身份，不采集身份证号、病历或人脸；教学业务只用教学假名，账号表与教学业务数据独立。手机号只存于账号表，写入教学数据的仍是教学假名。
 - 受测者与设备“停用”保留数据库记录与历史，不提供物理删除；步骤 07 及之后的持久监测会话只允许选择仍启用的项目和对应来源，历史结果继续保留。界面 2 的快速合成/回放工作区仍是步骤 05 的内存预览，不与界面 3 的持久监测会话混作一条；合成数据始终不作为真实测量。
 
-步骤 01–11 口径与实装文档：[架构边界](docs/architecture.md)、[数据字典（SQLite v4）](docs/data-dictionary.md)、[本地账号注册、登录与账户设置](docs/authentication.md)、[受测者与模拟设备目录](docs/subject-device-directory.md)、[配置、模拟数据源与合成回放](docs/synthetic-acquisition.md)、[信号处理参考算法与验收](docs/signal-processing.md)、[步骤07–11工作流与验收修复](docs/monitoring-workflow.md)、[待硬件确认事项](docs/requests-to-hardware.md)、[需求追踪](docs/requirements-traceability.md)、[存储层验收记录](docs/storage.md)。
+步骤 01–11 口径与实装文档：[模块与技术实现介绍](docs/modules-and-technologies.md)、[架构边界](docs/architecture.md)、[数据字典（SQLite v4）](docs/data-dictionary.md)、[本地账号注册、登录与账户设置](docs/authentication.md)、[受测者与模拟设备目录](docs/subject-device-directory.md)、[配置、模拟数据源与合成回放](docs/synthetic-acquisition.md)、[信号处理参考算法与验收](docs/signal-processing.md)、[步骤07–11工作流与验收修复](docs/monitoring-workflow.md)、[待硬件确认事项](docs/requests-to-hardware.md)、[需求追踪](docs/requirements-traceability.md)、[存储层验收记录](docs/storage.md)。
