@@ -296,4 +296,4 @@ int main(int argc, char *argv[])
     return QTest::qExec(&test, argc, argv);
 }
 
-#include "tst_ui_smoke.moc"
+#include <tst_ui_smoke.moc>

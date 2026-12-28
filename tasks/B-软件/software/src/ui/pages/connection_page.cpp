@@ -445,8 +445,8 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
 {
     auto *header = new PageHeader(
         QStringLiteral("连接与校准"),
-        QStringLiteral("配置模拟采集参数，固化版本快照，再开始一次纯合成数据会话"),
-        this, QStringLiteral("步骤 05 · 模拟采集"));
+        QStringLiteral("保存参数后，前往实时脉搏监测选择 USB 或蓝牙并校准"),
+        this, QStringLiteral("实板 50 / 100 Hz"));
     header->setObjectName(QStringLiteral("connectionHeader"));
     contentLayout()->addWidget(header);
 
@@ -467,7 +467,7 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
     auto *configMark = makeIconTile(QStringLiteral("sliders"), QStringLiteral("#2E6FEA"),
                                     QStringLiteral("#EAF2FF"), 34, 10, configCard);
     configHeader->addWidget(configMark);
-    configHeader->addWidget(makeLabel(QStringLiteral("模拟采集配置"), QStringLiteral("cardTitle"),
+    configHeader->addWidget(makeLabel(QStringLiteral("采集配置"), QStringLiteral("cardTitle"),
                                       configCard));
     configHeader->addStretch();
     m_versionPill = makePill(QStringLiteral("未保存 v0"), QStringLiteral("amber"), configCard);
@@ -572,7 +572,7 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
     m_sourceMode = makeConnectionCombo(QStringLiteral("sourceModeCombo"), sourceCard);
     m_sourceMode->addItem(QStringLiteral("实时模拟生成"), QStringLiteral("GENERATED"));
     m_sourceMode->addItem(QStringLiteral("合成数据回放"), QStringLiteral("REPLAY"));
-    m_sourceMode->setToolTip(QStringLiteral("只提供 SIMULATED 生成器和回放；真实串口待步骤 12。"));
+    m_sourceMode->setToolTip(QStringLiteral("此区仅做模拟验证，真实串口从监测页进入。"));
     sourceGrid->addWidget(makeConnectionField(QStringLiteral("数据来源"), m_sourceMode, sourceCard),
                           0, 0);
 
@@ -669,7 +669,7 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
                                        QStringLiteral("connActionsHint"), sourceCard));
     sourceLayout->addLayout(sourceActions);
     auto *hardwarePending = makeLabel(
-        QStringLiteral("真实串口与硬件校准：待 A 协议与校准文档，尚未实现"),
+        QStringLiteral("真实串口与硬件校准：保存配置后前往「实时脉搏监测」"),
         QStringLiteral("hardwarePending"), sourceCard);
     hardwarePending->setObjectName(QStringLiteral("hardwarePendingLabel"));
     hardwarePending->setAlignment(Qt::AlignCenter);

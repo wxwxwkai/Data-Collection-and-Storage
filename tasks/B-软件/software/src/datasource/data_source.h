@@ -30,6 +30,8 @@ struct SourceSample {
     qint64 sampledAtUtcMs = 0;
     qint64 rawAdc = 0;
     QString deviceStatus;
+    qint64 deviceUs = -1;
+    bool reliable = true;
 };
 
 // Inclusive sequence range with wall-clock bounds of its first/last missing

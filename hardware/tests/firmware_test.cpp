@@ -5,7 +5,7 @@ int main() {
   assert(pulse::validDevice("PLS00001") && !pulse::validDevice("SIM00001"));
   Rig r;
   r.feed("noise@bad@C,1,1,HELLO*C470\n");
-  r.expect("I,1,1,PLS00001,1234ABCD,1.1.0,100,0,0");
+  r.expect("I,1,1,PLS00001,1234ABCD,1.2.0,100,0,0");
   r.feed("@C,1,2,RATE,50*B0DF\n@C,1,3,START*E052\n");
   assert(r.drain() == "@A,1,2,RATE,50,0,0*51B1\n@A,1,3,START,50,1,0*B0BB\n");
   r.at(19999);
@@ -128,7 +128,7 @@ int main() {
   plot.expect("");
   plot.at(1070000);
   assert(plot.drain() == "2048\n");
-  plot.request("C,1,2,HELLO","I,1,2,PLS00001,1234ABCD,1.1.0,50,0,1070000");
+  plot.request("C,1,2,HELLO","I,1,2,PLS00001,1234ABCD,1.2.0,50,0,1070000");
   plot.request("C,1,3,START","A,1,3,START,50,1,0");
   plot.feed("@PLOT\n@NORMAL\n");
   plot.at(1090000);

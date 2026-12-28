@@ -173,6 +173,10 @@ void MainWindow::navigateTo(int index)
     if (!m_stack || index < 0 || index >= m_stack->count()) {
         return;
     }
+    if(index==0){
+        auto *directory=dynamic_cast<SubjectDevicePage*>(m_stack->widget(0));
+        if(directory && directory->isDirectoryConnected())directory->refreshDirectory();
+    }
     m_stack->setCurrentIndex(index);
     m_sidebar->setCurrentIndex(index);
     m_toast->hide();

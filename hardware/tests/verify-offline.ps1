@@ -13,11 +13,13 @@ $cal = Get-Content -Raw "$root/docs/calibration.md"
 if (!$protocol.Contains("[固件 $fw]") -or !$build.Contains("启动标记、$fw、") -or
     !$build.Contains("固件 $fw 已交叉编译") -or !$cal.Contains("目标固件 $fw。") -or
     !$cal.Contains("[串口协议 $draft]")) { throw '协议、烧录或校准说明与固件不一致' }
-foreach ($name in 'firmware_test','air06') {
+foreach ($name in 'firmware_test','transport_test','air06') {
     $exe = Join-Path $out.FullName "$name.exe"
-    & g++.exe -std=c++17 -O2 -Wall -Wextra -Werror -pedantic "$PSScriptRoot/$name.cpp" -o $exe
+    $includes = @()
+    if ($name -eq 'transport_test') { $includes = @('-I', "$PSScriptRoot/stubs") }
+    & g++.exe -std=c++17 -O2 -Wall -Wextra -Werror -pedantic @includes "$PSScriptRoot/$name.cpp" -o $exe
     if ($LASTEXITCODE -ne 0) { throw "$name 编译失败" }
-    if ($name -eq 'firmware_test') {
+    if ($name -ne 'air06') {
         & $exe
         if ($LASTEXITCODE -ne 0) { throw '固件回归失败' }
         continue

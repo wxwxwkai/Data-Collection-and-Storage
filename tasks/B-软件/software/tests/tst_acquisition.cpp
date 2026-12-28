@@ -980,8 +980,8 @@ void AcquisitionTest::connectionPageConfiguresFreezesAndReplaysSyntheticData()
     QVERIFY(hardwarePending != nullptr);
     QVERIFY(hardwarePending->isVisible());
     QVERIFY(hardwarePending->text().contains(QStringLiteral("真实串口与硬件校准")));
-    QVERIFY(hardwarePending->text().contains(QStringLiteral("待 A 协议与校准文档")));
-    QVERIFY(hardwarePending->text().contains(QStringLiteral("尚未实现")));
+    QVERIFY(hardwarePending->text().contains(QStringLiteral("保存配置")));
+    QVERIFY(hardwarePending->text().contains(QStringLiteral("实时脉搏监测")));
     QVERIFY(rate && filter && filterWindow && hrWindow && hrMin && hrMax && defaults && save);
     QVERIFY(version && configMessage && notice && sourceMode && scenario && replay && seed);
     QVERIFY(start && pause && stop && state && samples && shownRate && shownGaps && frozen && identity);
