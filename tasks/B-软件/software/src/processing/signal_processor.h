@@ -14,6 +14,7 @@ namespace pulselab::processing {
 // Version of the pure C++ processing contract and reference algorithms. A
 // persisted result carries this exact string; changing thresholds or formulas
 // requires a new version instead of silently reinterpreting old results.
+inline constexpr char kLiveAlgorithmVersion[] = "PulseLab.PPG.Live/1.1.0";
 inline constexpr char kSignalAlgorithmVersion[] = "PulseLab.PPG.Reference/1.0.0";
 
 // Plain ADC sample for the processing layer. The UI/service adapter copies
@@ -31,6 +32,7 @@ struct ProcessingContext {
     qint64 configSnapshotId = 0;
     qint64 configVersionNo = 0;
     domain::AcquisitionConfig config;
+    bool liveChecks = false;
 };
 
 enum class SignalIssue {
@@ -113,6 +115,7 @@ struct RawWindowRef {
 };
 
 struct ProcessingResult {
+    bool resetWindow = false;
     quint64 resultIndex = 0;
     qint64 sourceSeq = 0;
     qint64 sampledAtUtcMs = 0;
@@ -179,6 +182,15 @@ private:
     static RawWindowRef makeWindow(const std::deque<AdcSample> &samples);
     static RawWindowRef makeWindow(const std::deque<FilteredSample> &samples);
 
+    struct LiveGuard {
+        std::deque<int> raw;
+        std::deque<double> smooth;
+        int flat = 0;
+        bool armed = true;
+        qint64 lastPeak = -1;
+        qint64 interval = 0;
+    } m_guard;
+    QString checkLive(const AdcSample &sample, SignalIssue &issue);
     ProcessingContext m_context;
     int m_filterSamples = 1;
     int m_windowSamples = 0;

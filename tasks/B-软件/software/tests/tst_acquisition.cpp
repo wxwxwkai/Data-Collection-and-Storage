@@ -1,4 +1,6 @@
 #include "domain/acquisition_config.h"
+#include "datasource/esp32_source.h"
+#include "services/monitoring_service.h"
 #include "datasource/replay_source.h"
 #include "datasource/simulated_data_source.h"
 #include "services/acquisition_service.h"
@@ -14,6 +16,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
+#include <QDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -271,7 +274,8 @@ void AcquisitionTest::configurationValidationAndStoredRoundTrip()
         QVERIFY(filter.value(QStringLiteral("window_samples")).isDouble());
         QCOMPARE(filter.value(QStringLiteral("window_samples")).toInt(),
                  selected.filterWindowSamples);
-        QCOMPARE(heart.size(), 2);
+        QCOMPARE(heart.size(), 3);
+        QCOMPARE(heart.value("calibration").toObject().value("min_span").toInt(),95);
         QCOMPARE(heart.value(QStringLiteral("min_bpm")).toInt(), 45);
         QCOMPARE(heart.value(QStringLiteral("max_bpm")).toInt(), 160);
         const QString filterText = QString::fromUtf8(
@@ -358,7 +362,7 @@ void AcquisitionTest::snapshotsAreVersionedPersistentAndImmutable()
         QCOMPARE(savedFirst.snapshot.filterMethod, QStringLiteral("MOVING_AVERAGE"));
         QCOMPARE(savedFirst.snapshot.filterParamsJson, QStringLiteral("{\"window_samples\":5}"));
         QCOMPARE(jsonObjectOf(savedFirst.snapshot.hrParamsJson),
-                 (QJsonObject{{QStringLiteral("min_bpm"), 50}, {QStringLiteral("max_bpm"), 180}}));
+                 domain::heartRateParamsJson(first));
         QCOMPARE(savedFirst.snapshot.note, QStringLiteral("初始教学配置"));
 
         const auto loadedFirst = service.latestConfig(&errorText);
@@ -431,7 +435,7 @@ void AcquisitionTest::snapshotsAreVersionedPersistentAndImmutable()
         thirdId = savedThird.snapshot.id;
         QCOMPARE(savedThird.snapshot.filterParamsJson, QStringLiteral("{\"window_samples\":1}"));
         QCOMPARE(jsonObjectOf(savedThird.snapshot.hrParamsJson),
-                 (QJsonObject{{QStringLiteral("min_bpm"), 30}, {QStringLiteral("max_bpm"), 240}}));
+                 domain::heartRateParamsJson(third));
         requireSameConfig(service.latestConfig()->config, third);
 
         QVERIFY(!AcquisitionService::freeze(
@@ -466,7 +470,7 @@ void AcquisitionTest::snapshotsAreVersionedPersistentAndImmutable()
     QCOMPARE(oldSecond->filterParamsJson, QStringLiteral("{\"window_samples\":9}"));
     QCOMPARE(oldSecond->hrWindowMs, qint64(12000));
     QCOMPARE(jsonObjectOf(oldSecond->hrParamsJson),
-             (QJsonObject{{QStringLiteral("min_bpm"), 45}, {QStringLiteral("max_bpm"), 160}}));
+             domain::heartRateParamsJson(second));
     QCOMPARE(oldSecond->note, QStringLiteral("第二版配置"));
     const auto oldFirst = repository.configSnapshot(firstId, &storedError);
     QVERIFY2(oldFirst.has_value(), qPrintable(describe(storedError)));
@@ -936,6 +940,36 @@ void AcquisitionTest::replayRejectsInvalidOrMislabeledFilesAndPlaysPausedData()
     QVERIFY(!error.isEmpty());
 }
 
+void AcquisitionTest::realPortProtocolAndTimedStop()
+{
+    using datasource::Esp32Source;
+    QCOMPARE(Esp32Source::encode("C,1,1,HELLO"),QByteArray("@C,1,1,HELLO*C470\n"));
+    QVERIFY(Esp32Source::decode("@D,1,1234ABCD,0,600000,2048,0*0000\n").isEmpty());
+    QCOMPARE(Esp32Source::decode("noise@D,1,1234ABCD,0,600000,2048,0*E5DA\n").size(),7);
+    AcquisitionTempDir temp;
+    auto db=Database::open(StorageLocations::fromRoot(temp.path()));
+    QVERIFY(db);
+    SubjectDeviceService directory(*db);
+    QVERIFY(directory.createSubject("A06",1000));
+    QVERIFY(directory.registerSimulatedDevice("测试板",1000));
+    QVERIFY(directory.registerPulseDevice(1000));
+    QVERIFY(directory.registerPulseDevice(1001));
+    QCOMPARE(directory.devices().size(),2);
+    AcquisitionService service(*db);
+    pulselab::services::MonitorRequest req;
+    req.subject=directory.subjects().first();
+    for(const auto &item:directory.devices()) if(item.origin=="SIMULATED")req.device=item;
+    req.configSnapshotId=service.saveConfig(req.config).snapshot.id;
+    req.durationSeconds=1;
+    pulselab::services::MonitoringService monitor(*db);
+    QVERIFY(monitor.startMonitoring(req));
+    QVERIFY(monitor.wait(5000));
+    const auto snap=monitor.snapshot();
+    QCOMPARE(snap.state,QString("COMPLETED"));
+    QVERIFY(!snap.heartRateBpm && !snap.qualityScore && snap.alertNotice.isEmpty());
+    QVERIFY(snap.rawPersisted>0 && snap.summary.contains("无有效脉率"));
+}
+
 void AcquisitionTest::connectionPageConfiguresFreezesAndReplaysSyntheticData()
 {
     AcquisitionTempDir temp;
@@ -952,6 +986,14 @@ void AcquisitionTest::connectionPageConfiguresFreezesAndReplaysSyntheticData()
     QVERIFY(QTest::qWaitForWindowExposed(&page, 1000));
     QTest::qWait(80);
 
+    auto *diagnostics=named<QDialog>(&page,"offlineDiagnostics");
+    QVERIFY(diagnostics && !diagnostics->isVisible());
+    auto *span=named<QSpinBox>(&page,"minAdcSpan");
+    QVERIFY(span && span->isVisible());
+    QTest::mouseClick(named<QPushButton>(&page,"hardwarePreset"),Qt::LeftButton);
+    QCOMPARE(named<QSpinBox>(&page,"hrWindowSpin")->value(),6000);
+    span->setValue(120);
+    diagnostics->show();
     auto *rate = named<QSpinBox>(&page, "samplingRateSpin");
     auto *filter = named<QComboBox>(&page, "filterMethodCombo");
     auto *filterWindow = named<QSpinBox>(&page, "filterWindowSpin");
@@ -1010,6 +1052,7 @@ void AcquisitionTest::connectionPageConfiguresFreezesAndReplaysSyntheticData()
     QCOMPARE(savedFirst->config.filterMethod, FilterMethod::MovingMedian);
     QCOMPARE(savedFirst->config.filterWindowSamples, 9);
     QCOMPARE(savedFirst->config.hrWindowMs, 12000);
+    QCOMPARE(savedFirst->config.minSpan,120);
     QCOMPARE(savedFirst->config.hrLowerBpm, 45);
     QCOMPARE(savedFirst->config.hrUpperBpm, 160);
     QVERIFY(start->isEnabled());

@@ -624,4 +624,65 @@ void ProcessingTest::changingFrozenContextChangesMetadataAndOutput()
     QCOMPARE(original.config.hrWindowMs, 8000);
 }
 
+void ProcessingTest::realtimeGuardResetsImmediately()
+{
+    for(int hz:{50,100}){
+        auto cfg=defaultConfig();
+        cfg.samplingRateHz=hz;
+        cfg.hrWindowMs=6000;
+        cfg.hrLowerBpm=60;
+        cfg.hrUpperBpm=150;
+        auto ctx=contextFor(cfg);
+        ctx.liveChecks=true;
+        auto processor=makeProcessor(ctx);
+        qint64 seq=0;
+        auto feed=[&](int raw){
+            AdcSample a{seq,timestampFor(seq,hz),raw,true};
+            ++seq;
+            return processor.processSample(a);
+        };
+        auto wave=[&](int i,int bpm){
+            return feed(qRound(1900+270*std::sin(2*kPi*i*bpm/(60.*hz))));
+        };
+        for(int i=0;i<6*hz-1;++i)QVERIFY(!wave(i,75).heartRate.bpm);
+        QVERIFY(wave(6*hz-1,75).heartRate.bpm);
+        for(int raw:{4095,0}){
+            const auto bad=feed(raw);
+            QVERIFY(bad.resetWindow && !bad.heartRate.bpm);
+            QCOMPARE(processor.currentAnalysisWindow().sampleCount,0);
+            for(int i=0;i<6*hz-1;++i)QVERIFY(!wave(i,75).heartRate.bpm);
+            QVERIFY(wave(6*hz-1,75).heartRate.bpm);
+        }
+        QVERIFY(feed(3500).resetWindow);
+        for(int bpm:{45,180}){
+            processor.reset();
+            QString reason;
+            for(int i=0;i<5*hz;++i){
+                auto r=wave(i,bpm);
+                QVERIFY(!r.heartRate.bpm);
+                if(r.resetWindow){reason=r.heartRate.message;break;}
+            }
+            QVERIFY2(!reason.isEmpty(),"脉率超界应在六秒前清空");
+            if(bpm==180)QCOMPARE(reason,QString("脉率过高"));
+            else QVERIFY(reason.contains("过低"));
+        }
+        processor.reset();
+        for(int i=0;i<hz;++i)feed(2000);
+        QCOMPARE(processor.currentAnalysisWindow().sampleCount,0);
+        processor.reset();
+        for(int i=0;i<hz;++i)feed(qRound(1900+25*std::sin(2*kPi*i/hz)));
+        QCOMPARE(processor.currentAnalysisWindow().sampleCount,0);
+        processor.reset();
+        for(int i=0;i<hz;++i)feed(2000+(i%2?100:-100));
+        QCOMPARE(processor.currentAnalysisWindow().sampleCount,0);
+        processor.reset();
+        for(int i=0;i<6*hz;++i)wave(i,75);
+        QVERIFY(processor.currentAnalysisWindow().sampleCount==6*hz);
+        for(int i=0;i<hz;++i)feed(1900);
+        QCOMPARE(processor.currentAnalysisWindow().sampleCount,0);
+        processor.noteGap();
+        QCOMPARE(wave(0,75).analysisWindow.sampleCount,1);
+    }
+}
+
 QTEST_APPLESS_MAIN(ProcessingTest)

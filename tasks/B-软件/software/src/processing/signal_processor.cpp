@@ -197,6 +197,7 @@ void SignalProcessor::discardPartialHistory()
 {
     m_filterHistory.clear();
     m_analysisHistory.clear();
+    m_guard = LiveGuard{};
 }
 
 void SignalProcessor::noteGap()
@@ -244,8 +245,83 @@ double SignalProcessor::filter(const AdcSample &sample)
     return (ordered[middle - 1] + ordered[middle]) / 2.0;
 }
 
+// 快速检查只负责否决，不能在完整窗口前生成有效脉率。
+QString SignalProcessor::checkLive(const AdcSample &sample, SignalIssue &issue)
+{
+    const auto &cfg=m_context.config;
+    const int hz=cfg.samplingRateHz;
+    auto reject=[&](SignalIssue why,const QString &label) {
+        issue=why;
+        return label;
+    };
+    if (sample.rawAdc<=0 || sample.rawAdc>=4095)
+        return reject(SignalIssue::Saturation,sample.rawAdc<=0?"ADC 过低":"ADC 过高");
+    if (!sample.contactGood)
+        return reject(SignalIssue::DataGap,"采样间断");
+    if (!m_guard.raw.empty() && std::abs(sample.rawAdc-m_guard.raw.back())>650)
+        return reject(SignalIssue::LowQuality,"信号突变");
+
+    const int shortCount=(85*hz+99)/100;
+    const int smoothing=std::max(1,(7*hz+50)/100);
+    auto &g=m_guard;
+    g.raw.push_back(int(sample.rawAdc));
+    if(int(g.raw.size())>shortCount)g.raw.pop_front();
+    double mean=0;
+    const int k=std::min(smoothing,int(g.raw.size()));
+    for(int i=1;i<=k;++i)mean+=g.raw[g.raw.size()-i];
+    mean/=k;
+    if(!g.smooth.empty() && std::abs(mean-g.smooth.back())<1.6*100/hz)++g.flat;
+    else g.flat=0;
+    g.smooth.push_back(mean);
+    if(int(g.smooth.size())>shortCount)g.smooth.pop_front();
+    if(g.flat*100>=45*hz)return reject(SignalIssue::NoSignal,"信号过平");
+
+    const auto limits=std::minmax_element(g.smooth.begin(),g.smooth.end());
+    const double span=*limits.second-*limits.first;
+    if(int(g.smooth.size())==shortCount && span<cfg.minSpan)
+        return reject(SignalIssue::WeakSignal,"幅度不足");
+    if(int(g.raw.size())>=hz/2){
+        double energy=0,noise=0,average=0;
+        for(int v:g.raw)average+=v;
+        average/=g.raw.size();
+        for(size_t i=0;i<g.raw.size();++i){
+            const double x=g.raw[i]-average;
+            energy+=x*x;
+            if(i){const double d=g.raw[i]-g.raw[i-1];noise+=d*d;}
+        }
+        if(energy>0 && noise>0.64*energy)return reject(SignalIssue::ExcessiveNoise,"噪声过大");
+    }
+    // 越界判定独立于正式算法的不应期，否则过快的峰可能被合并为半频。
+    if(span>=cfg.minSpan && g.smooth.size()>2){
+        if(mean<*limits.first+0.40*span)g.armed=true;
+        const double peak=g.smooth[g.smooth.size()-2];
+        if(g.armed && peak>mean && peak>=g.smooth[g.smooth.size()-3]
+           && peak>*limits.first+0.72*span){
+            g.armed=false;
+            const auto dt=sample.sourceSeq-g.lastPeak;
+            if(g.lastPeak>=0 && dt*1000<180*hz)return reject(SignalIssue::ExcessiveNoise,"波峰过密");
+            if(g.lastPeak>=0 && g.interval>0){
+                const auto sum=dt+g.interval;
+                if(std::abs(dt-g.interval)*4>std::max(dt,g.interval))
+                    return reject(SignalIssue::IrregularRhythm,"峰间隔不稳");
+                if(sum*cfg.hrUpperBpm<120*hz-cfg.hrUpperBpm)
+                    return reject(SignalIssue::RateOutOfBounds,"脉率过高");
+                if(sum*cfg.hrLowerBpm>120*hz+cfg.hrLowerBpm)
+                    return reject(SignalIssue::RateOutOfBounds,"脉率过低");
+            }
+            if(g.lastPeak>=0)g.interval=dt;
+            g.lastPeak=sample.sourceSeq;
+        }
+    }
+    if(g.lastPeak>=0 && (sample.sourceSeq-g.lastPeak)*cfg.hrLowerBpm>66*hz)
+        return reject(SignalIssue::FewBeats,"疑似脉率过低");
+    return {};
+}
+
 ProcessingResult SignalProcessor::processSample(const AdcSample &sample)
 {
+    SignalIssue issue=SignalIssue::None;
+    QString reason;
     if (m_hasPrevious) {
         const double expectedMs = 1000.0 / m_context.config.samplingRateHz;
         const qint64 dt = sample.sampledAtUtcMs - m_previous.sampledAtUtcMs;
@@ -253,11 +329,41 @@ ProcessingResult SignalProcessor::processSample(const AdcSample &sample)
         const bool expectedTime = std::abs(static_cast<double>(dt) - expectedMs) <= 1.01;
         if (!consecutiveSequence || !expectedTime) {
             noteGap();
+            if(m_context.liveChecks){issue=SignalIssue::DataGap;reason="采样间断";}
         }
     }
     m_hasPrevious = true;
     m_previous = sample;
-    return processContiguous(sample);
+    if(!m_context.liveChecks)return processContiguous(sample);
+    if(reason.isEmpty())reason=checkLive(sample,issue);
+    auto result=processContiguous(sample);
+    result.algorithmVersion=QString::fromLatin1(kLiveAlgorithmVersion);
+    if(reason.isEmpty() && result.analysisWindow.sampleCount==m_windowSamples
+       && result.heartRate.status!=HeartRateStatus::Valid){
+        issue=result.heartRate.issue;
+        reason=result.heartRate.message;
+    }
+    if(!reason.isEmpty()){
+        result.heartRate={};
+        result.heartRate.status=HeartRateStatus::Invalid;
+        result.heartRate.issue=issue;
+        result.heartRate.message=reason;
+        result.quality={};
+        result.quality.level=QualityLevel::Unacceptable;
+        result.quality.issues={issue};
+        result.quality.message=reason;
+        result.resetWindow=true;
+        // 保留短窗用于持续判断弱信号，禁止坏样本进入下一次预热。
+        m_filterHistory.clear();
+        m_analysisHistory.clear();
+        m_recoveringGap=false;
+        if(issue==SignalIssue::Saturation || issue==SignalIssue::LowQuality || issue==SignalIssue::DataGap)
+            m_guard=LiveGuard{};
+        m_guard.lastPeak=-1;
+        m_guard.interval=0;
+        m_guard.armed=true;
+    }
+    return result;
 }
 
 ProcessingResult SignalProcessor::processContiguous(const AdcSample &sample)

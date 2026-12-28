@@ -20,6 +20,7 @@ struct MonitorPoint {
     double rawAdc = 0.0;
     double filteredAdc = 0.0;
     bool heartRateValid = false;
+    qint64 timeMs = 0;
 };
 
 // An immutable, value-copied view. The UI polls this with a timer; the worker
@@ -47,6 +48,11 @@ struct MonitorSnapshot {
     qint64 elapsedMs = 0;
     int durationSeconds = 0;
     double measuredHz = 0;
+    int windowSamples = 0;
+    int collected = 0;
+    int adcMin = -1;
+    int adcMax = -1;
+    int detectedBeats = 0;
     QString summary;
     qint64 validSamples = 0;
     int backlog = 0;
@@ -56,6 +62,7 @@ struct MonitorSnapshot {
     QString qualityGrade = QStringLiteral("UNKNOWN");
     QString heartRateStatus = QStringLiteral("CALCULATING");
     QString qualityMessage;
+    QString resetReason;
     QString alertNotice;
     QVector<MonitorPoint> recentPoints;
 };
@@ -94,7 +101,7 @@ protected:
 
 private:
     std::atomic<bool> m_confirmed{false};
-    bool checkHardware(datasource::Esp32Source &,MonitorSnapshot &,storage::StorageRepository &);
+    bool checkHardware(datasource::Esp32Source &,MonitorSnapshot &,storage::StorageRepository &,const domain::AcquisitionConfig &);
     void publish(const MonitorSnapshot &snapshot);
     storage::Database &m_database;
     MonitorRequest m_request;

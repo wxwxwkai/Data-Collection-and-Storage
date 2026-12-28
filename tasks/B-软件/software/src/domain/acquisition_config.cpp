@@ -98,9 +98,12 @@ QJsonObject filterParamsJson(const AcquisitionConfig &config)
 
 QJsonObject heartRateParamsJson(const AcquisitionConfig &config)
 {
+
     return QJsonObject{
         {QStringLiteral("min_bpm"), config.hrLowerBpm},
-        {QStringLiteral("max_bpm"), config.hrUpperBpm}
+        {QStringLiteral("max_bpm"), config.hrUpperBpm},
+        {"calibration",QJsonObject{{"settle_s",config.settleSeconds},{"check_s",config.checkSeconds},
+                                    {"min_span",config.minSpan},{"rate_error_pct",config.rateTolerance}}}
     };
 }
 
@@ -127,6 +130,10 @@ ConfigValidation validateAcquisitionConfig(const AcquisitionConfig &config)
                 QStringLiteral("移动平均/中值的窗口须为 %1–%2 的奇数。")
                     .arg(kMinFilterWindowSamples).arg(kMaxFilterWindowSamples)};
     }
+    if (config.settleSeconds < 1 || config.settleSeconds > 10 || config.checkSeconds < 5
+        || config.checkSeconds > 30 || config.minSpan < 20 || config.minSpan > 2048
+        || config.rateTolerance < 1 || config.rateTolerance > 5)
+        return {ConfigError::Calibration, QStringLiteral("校准参数超出允许范围。")};
     if (config.hrWindowMs < kMinHrWindowMs || config.hrWindowMs > kMaxHrWindowMs) {
         return {ConfigError::HrWindow,
                 QStringLiteral("心率计算时间窗须在 %1–%2 ms 之间。")
@@ -183,11 +190,20 @@ bool configFromStoredParts(int samplingRateHz, const QString &filterMethod,
     if (hrError.error != QJsonParseError::NoError || !hrDocument.isObject()) {
         return fail(QStringLiteral("心率参数不是有效的 JSON 对象。"));
     }
-    const QJsonObject hrObject = hrDocument.object();
+    auto hrObject = hrDocument.object();
+    // 历史快照只有脉率上下限。新快照同时保存实板信号检查参数。
+    if (hrObject.contains("calibration")) {
+        const auto c=hrObject.take("calibration").toObject();
+        if (c.size()!=4 || !readStoredInt(c.value("settle_s"),&parsed.settleSeconds)
+            || !readStoredInt(c.value("check_s"),&parsed.checkSeconds)
+            || !readStoredInt(c.value("min_span"),&parsed.minSpan)
+            || !readStoredInt(c.value("rate_error_pct"),&parsed.rateTolerance))
+            return fail("校准参数不完整或格式错误。");
+    }
     if (hrObject.size() != 2
         || !readStoredInt(hrObject.value(QStringLiteral("min_bpm")), &parsed.hrLowerBpm)
         || !readStoredInt(hrObject.value(QStringLiteral("max_bpm")), &parsed.hrUpperBpm)) {
-        return fail(QStringLiteral("心率参数须只包含 min_bpm 与 max_bpm。"));
+        return fail(QStringLiteral("脉率参数缺失或含未知字段。"));
     }
     if (parsed.filterMethod == FilterMethod::None) {
         if (!readExactInt(filterObject, QStringLiteral("window_samples"), 1)) {

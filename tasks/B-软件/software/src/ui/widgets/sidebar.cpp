@@ -184,12 +184,12 @@ Sidebar::Sidebar(QWidget *parent)
     noteBody->setWordWrap(true);
     noteLayout->addWidget(noteBody);
     noteLayout->addSpacing(2);
-    noteLayout->addWidget(makeLabel(QStringLiteral("●  本地原生界面 · 离线预览"),
+    noteLayout->addWidget(makeLabel(QStringLiteral("●  本机采集 · 本地存储"),
                                     QStringLiteral("sideOnline"), note));
     root->addWidget(note);
     root->addSpacing(17);
 
-    auto *version = makeLabel(QStringLiteral("PULSELAB  /  v0.2.0 · UI PREVIEW"),
+    auto *version = makeLabel(QStringLiteral("PULSELAB  /  ESP32   ·   PPG"),
                               QStringLiteral("sideVersion"), this);
     root->addWidget(version);
     setUserProfile(QStringLiteral("本地访客"), QStringLiteral("预览模式"));

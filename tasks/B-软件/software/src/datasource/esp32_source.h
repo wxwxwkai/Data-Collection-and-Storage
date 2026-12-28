@@ -23,6 +23,9 @@ public:
     static QByteArray encode(const QByteArray &body);
     static QList<QByteArray> decode(QByteArray line);
 private:
+    bool openPort(QString *why);
+    bool sendWire(const QByteArray &wire);
+    void closePort();
     bool transfer(const QByteArray &command, QList<QByteArray> &reply);
     bool readAvailable();
     bool halt();

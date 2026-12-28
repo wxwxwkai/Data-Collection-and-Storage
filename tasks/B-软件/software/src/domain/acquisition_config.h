@@ -31,6 +31,7 @@ enum class ConfigError {
     FilterMethod,
     FilterWindow,
     HrWindow,
+    Calibration,
     HrRange
 };
 
@@ -47,6 +48,10 @@ struct AcquisitionConfig {
     int hrWindowMs = kDefaultHrWindowMs;
     int hrLowerBpm = kDefaultHrLowerBpm;
     int hrUpperBpm = kDefaultHrUpperBpm;
+    int settleSeconds = 3;
+    int checkSeconds = 10;
+    int minSpan = 95;
+    int rateTolerance = 2;
 };
 
 AcquisitionConfig defaultAcquisitionConfig();

@@ -11,6 +11,8 @@
 #include "ui/widgets/visual_widgets.h"
 
 #include <QComboBox>
+#include <QDialog>
+#include <QShortcut>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFileDialog>
@@ -372,7 +374,9 @@ bool sameConfig(const domain::AcquisitionConfig &left,
         && left.filterWindowSamples == right.filterWindowSamples
         && left.hrWindowMs == right.hrWindowMs
         && left.hrLowerBpm == right.hrLowerBpm
-        && left.hrUpperBpm == right.hrUpperBpm;
+        && left.hrUpperBpm == right.hrUpperBpm
+        && left.settleSeconds==right.settleSeconds && left.checkSeconds==right.checkSeconds
+        && left.minSpan==right.minSpan && left.rateTolerance==right.rateTolerance;
 }
 
 QSpinBox *makeConnectionSpin(const QString &objectName,
@@ -445,7 +449,7 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
 {
     auto *header = new PageHeader(
         QStringLiteral("连接与校准"),
-        QStringLiteral("保存参数后，前往实时脉搏监测选择 USB 或蓝牙并校准"),
+        QStringLiteral("保存后，在「实时脉搏监测」选择 USB 或蓝牙串口，按提示完成信号检查。"),
         this, QStringLiteral("实板 50 / 100 Hz"));
     header->setObjectName(QStringLiteral("connectionHeader"));
     contentLayout()->addWidget(header);
@@ -476,7 +480,7 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
     configLayout->addLayout(configHeader);
 
     auto *configSubtitle = makeLabel(
-        QStringLiteral("采样率、滤波窗口与心率边界形成不可变快照；会话开始时固化所用版本。"),
+        QStringLiteral("实板支持 50 或 100 Hz。脉率范围用于判断读数是否可用，告警阈值在「异常告警」页设置。"),
         QStringLiteral("connSubtitle"), configCard);
     configSubtitle->setObjectName(QStringLiteral("connectionConfigSubtitle"));
     configLayout->addWidget(configSubtitle);
@@ -488,20 +492,22 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
 
     m_rate = makeConnectionSpin(QStringLiteral("samplingRateSpin"), 25, 250, 5,
                                 QStringLiteral(" Hz"), configCard);
-    m_rate->setToolTip(QStringLiteral("25–250 Hz；模拟源按该采样间隔产生并分批交付样本。"));
+    const bool hardwareApp=QCoreApplication::applicationName()=="PulseLabHardware";
+    if(hardwareApp){m_rate->setRange(50,100);m_rate->setSingleStep(50);}
+    m_rate->setToolTip("实板仅接受 50 Hz 或 100 Hz。");
     m_filter = makeConnectionCombo(QStringLiteral("filterMethodCombo"), configCard);
     m_filter->addItem(QStringLiteral("不使用滤波"), static_cast<int>(domain::FilterMethod::None));
     m_filter->addItem(QStringLiteral("移动平均 · 滑动均值"),
                       static_cast<int>(domain::FilterMethod::MovingAverage));
     m_filter->addItem(QStringLiteral("移动中位值 · 抗尖峰"),
                       static_cast<int>(domain::FilterMethod::MovingMedian));
-    m_filter->setToolTip(QStringLiteral("步骤 05 仅保存滤波配置；不在此页面运行滤波算法。"));
+    m_filter->setToolTip(QStringLiteral("选择平滑方式，原始采样值保持不变。"));
     m_window = makeConnectionSpin(QStringLiteral("filterWindowSpin"), 1, 51, 2,
                                   QStringLiteral(" 个采样点"), configCard);
     m_window->setToolTip(QStringLiteral("移动平均/中位值使用 3–51 的奇数窗口；不滤波固定为 1。"));
     m_hrWindow = makeConnectionSpin(QStringLiteral("hrWindowSpin"), 4000, 30000, 500,
                                     QStringLiteral(" ms"), configCard);
-    m_hrWindow->setToolTip(QStringLiteral("保存心率计算的时间窗；步骤 06 才执行心率计算。"));
+    m_hrWindow->setToolTip(QStringLiteral("预热需要连续积累一个完整分析窗，断流后重新计时。"));
     m_hrMin = makeConnectionSpin(QStringLiteral("hrMinSpin"), 30, 100, 1,
                                  QStringLiteral(" bpm"), configCard);
     m_hrMax = makeConnectionSpin(QStringLiteral("hrMaxSpin"), 120, 240, 1,
@@ -510,11 +516,39 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
     m_hrMax->setToolTip(QStringLiteral("教学用心率上限；仅保存参数，不是测量结论。"));
     form->addWidget(makeConnectionField(QStringLiteral("采样率"), m_rate, configCard), 0, 0);
     form->addWidget(makeConnectionField(QStringLiteral("滤波方法"), m_filter, configCard), 0, 1);
-    form->addWidget(makeConnectionField(QStringLiteral("滤波窗口长度"), m_window, configCard), 1, 0);
-    form->addWidget(makeConnectionField(QStringLiteral("心率计算时间窗"), m_hrWindow, configCard), 1, 1);
-    form->addWidget(makeConnectionField(QStringLiteral("心率下限"), m_hrMin, configCard), 2, 0);
-    form->addWidget(makeConnectionField(QStringLiteral("心率上限"), m_hrMax, configCard), 2, 1);
+    form->addWidget(makeConnectionField("滤波窗口长度", m_window, configCard), 0, 2);
+    form->addWidget(makeConnectionField("脉率分析窗 / 预热", m_hrWindow, configCard), 1, 0);
+    form->addWidget(makeConnectionField(QStringLiteral("脉率下限"), m_hrMin, configCard), 1, 1);
+    form->addWidget(makeConnectionField(QStringLiteral("脉率上限"), m_hrMax, configCard), 1, 2);
     configLayout->addLayout(form);
+    configLayout->addSpacing(8);
+    auto *checkTitle=new QHBoxLayout;
+    checkTitle->addWidget(makeIconTile("heart-pulse","#008F86","#E2F7F2",34,10,configCard));
+    checkTitle->addWidget(makeLabel("实板校准与信号判定","cardTitle",configCard));
+    checkTitle->addStretch();
+    checkTitle->addWidget(makePill("12 位 ADC   /   0 – 4095","cyan",configCard));
+    configLayout->addLayout(checkTitle);
+    auto *checks=new QGridLayout;
+    checks->setHorizontalSpacing(14);
+    m_settle=makeConnectionSpin("settleSeconds",1,10,1," 秒",configCard);
+    m_check=makeConnectionSpin("checkSeconds",5,30,1," 秒",configCard);
+    m_span=makeConnectionSpin("minAdcSpan",20,2048,5," ADC",configCard);
+    m_tolerance=makeConnectionSpin("rateTolerance",1,5,1," %",configCard);
+    checks->addWidget(makeConnectionField("稳定等待",m_settle,configCard),0,0);
+    checks->addWidget(makeConnectionField("连续检查时长",m_check,configCard),0,1);
+    checks->addWidget(makeConnectionField("最小峰峰值",m_span,configCard),0,2);
+    checks->addWidget(makeConnectionField("采样率允许偏差",m_tolerance,configCard),0,3);
+    configLayout->addLayout(checks);
+    for(auto *spin:{m_settle,m_check,m_span,m_tolerance})
+        connect(spin,&QSpinBox::valueChanged,this,[this]{updateDirtyState();});
+    m_plan=new QLabel(configCard);
+    m_plan->setObjectName("calibrationPlan");
+    m_plan->setStyleSheet("QLabel#calibrationPlan {background:#0D3049;color:#D1F6EF;border-radius:12px;padding:14px 18px;font-size:14px;}");
+    m_plan->setWordWrap(true);
+    configLayout->addWidget(m_plan);
+    auto *guide=makeLabel("若出现缺样、削顶或幅度不足，请先检查接线和手指位置。通过信号检查后仍需人工确认波形。","connSubtitle",configCard);
+    guide->setWordWrap(true);
+    configLayout->addWidget(guide);
 
     auto *configActions = new QHBoxLayout;
     configActions->setContentsMargins(0, 4, 0, 0);
@@ -525,6 +559,14 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
     m_saveButton = makeConnectionButton(QStringLiteral("保存为新版本"),
                                         QStringLiteral("primary"), QStringLiteral("check"),
                                         QStringLiteral("configSaveButton"), configCard);
+    auto *preset=makeConnectionButton("实板预设 · 6 秒","secondary","sliders","hardwarePreset",configCard);
+    connect(preset,&QPushButton::clicked,this,[this]{
+        domain::AcquisitionConfig cfg;
+        cfg.hrWindowMs=6000;cfg.filterWindowSamples=7;
+        if(m_rate->value()==50)cfg.samplingRateHz=50;
+        applyConfigToEditors(cfg);updateDirtyState();
+    });
+    configActions->addWidget(preset);
     configActions->addWidget(m_defaultsButton);
     configActions->addWidget(m_saveButton);
     configActions->addStretch();
@@ -734,7 +776,16 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
     addMetric(QStringLiteral("会话固化快照"), QStringLiteral("sourceFrozenVersionLabel"), m_versionValue);
     monitorLayout->addLayout(metrics);
     rightColumn->addWidget(monitor, 1);
-    columns->addLayout(rightColumn, 1);
+    // 离线回放独立于实板配置页，保留原测试工具。
+    auto *diagnostics=new QDialog(this);
+    diagnostics->setWindowTitle("离线回放与模拟测试");
+    diagnostics->setObjectName("offlineDiagnostics");
+    diagnostics->resize(760,840);
+    diagnostics->setLayout(rightColumn);
+    auto *shortcut=new QShortcut(QKeySequence(Qt::Key_F8),this);
+    shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(shortcut,&QShortcut::activated,diagnostics,&QDialog::show);
+    connect(diagnostics,&QDialog::finished,this,[this]{stopSession();});
     contentLayout()->addLayout(columns, 1);
 
     auto *noticeCard = makeCard(QStringLiteral("softBlueCard"), this);
@@ -783,12 +834,17 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
                              && m_source->state() != datasource::SourceState::Finished
                              && m_source->state() != datasource::SourceState::Error);
     });
-    connect(m_defaultsButton, &QPushButton::clicked, this, [this] {
-        applyConfigToEditors(domain::defaultAcquisitionConfig());
+    connect(m_defaultsButton, &QPushButton::clicked, this, [this,hardwareApp] {
+        auto cfg=domain::defaultAcquisitionConfig();
+        if(hardwareApp){cfg.hrWindowMs=6000;cfg.filterWindowSamples=7;}
+        applyConfigToEditors(cfg);
         updateDirtyState();
     });
     connect(m_saveButton, &QPushButton::clicked, this, [this] {
         const auto config = configFromEditors();
+        if(QCoreApplication::applicationName()=="PulseLabHardware" && config.samplingRateHz!=50 && config.samplingRateHz!=100){
+            m_configMessage->setText("实板采样率只能为 50 或 100 Hz。");return;
+        }
         const auto result = m_acquisition->saveConfig(config);
         if (!result.ok) {
             setDynamicProperty(m_configMessage, "state", QStringLiteral("error"));
@@ -834,6 +890,8 @@ domain::AcquisitionConfig ConnectionPage::configFromEditors() const
     config.hrWindowMs = m_hrWindow->value();
     config.hrLowerBpm = m_hrMin->value();
     config.hrUpperBpm = m_hrMax->value();
+    config.settleSeconds=m_settle->value();config.checkSeconds=m_check->value();
+    config.minSpan=m_span->value();config.rateTolerance=m_tolerance->value();
     return config;
 }
 
@@ -856,6 +914,8 @@ void ConnectionPage::applyConfigToEditors(const domain::AcquisitionConfig &confi
     m_hrWindow->setValue(config.hrWindowMs);
     m_hrMin->setValue(config.hrLowerBpm);
     m_hrMax->setValue(config.hrUpperBpm);
+    m_settle->setValue(config.settleSeconds);m_check->setValue(config.checkSeconds);
+    m_span->setValue(config.minSpan);m_tolerance->setValue(config.rateTolerance);
     m_loading = false;
 }
 
@@ -919,6 +979,16 @@ void ConnectionPage::updateDirtyState()
 
 void ConnectionPage::updateNotice()
 {
+    if(m_plan){
+        const auto c=configFromEditors();
+        m_plan->setText(QStringLiteral("检查 %1 点    ·    允许频率 %2 – %3 Hz    ·    采样周期 %4 ms\n"
+            "预热 %5 秒    ·    连续 %6 点后判断脉率    ·    峰峰值至少 %7 ADC")
+            .arg(c.samplingRateHz*c.checkSeconds+1)
+            .arg(c.samplingRateHz*(100-c.rateTolerance)/100.,0,'f',1)
+            .arg(c.samplingRateHz*(100+c.rateTolerance)/100.,0,'f',1)
+            .arg(1000./c.samplingRateHz,0,'f',1).arg(c.hrWindowMs/1000.,0,'f',1)
+            .arg((c.hrWindowMs*c.samplingRateHz+500)/1000).arg(c.minSpan));
+    }
     if (!m_notice) {
         return;
     }
@@ -945,7 +1015,7 @@ void ConnectionPage::updateNotice()
                                   .arg(m_loaded->snapshot.versionNo));
         }
     } else {
-        m_notice->setText(QStringLiteral("尚无已保存快照 · 请先确认并保存配置，才能开始模拟采集。"));
+        m_notice->setText(QStringLiteral("尚无已保存快照 · 请先确认并保存配置，才能开始采集。"));
     }
     setDynamicProperty(m_notice, "state", QStringLiteral("normal"));
 }

@@ -27,6 +27,75 @@ namespace {
 using namespace pulselab::datasource;
 using namespace pulselab::processing;
 
+// 预览和正式采集使用相同的窗口、低幅检查与质量判定。预览只更新内存。
+struct LiveAnalysis {
+    QQueue<int> amplitude;
+    qint64 rateStart=-1;
+    int rateSamples=0;
+    int reasonTicks=0;
+    void reset(MonitorSnapshot &view) {
+        view.resetReason.clear();reasonTicks=0;
+        amplitude.clear();rateStart=-1;view.collected=0;view.detectedBeats=0;
+        view.measuredHz=0;view.adcMin=view.adcMax=-1;
+        view.heartRateBpm.reset();view.qualityScore.reset();
+        view.recentPoints.clear();
+    }
+    ProcessingResult process(const SourceSample &input,SignalProcessor &processor,
+                             MonitorSnapshot &view,bool real) {
+        AdcSample adc;
+        adc.sourceSeq = input.sourceSeq;
+        adc.sampledAtUtcMs = input.sampledAtUtcMs;
+        adc.rawAdc = input.rawAdc;
+        if(real){
+            if(rateStart<0){rateStart=input.deviceUs;rateSamples=0;}
+            else if(++rateSamples>=view.samplingRateHz){
+                view.measuredHz=rateSamples*1000000./(input.deviceUs-rateStart);
+                rateStart=input.deviceUs;rateSamples=0;
+            }
+            adc.contactGood=input.reliable;
+        }
+        amplitude.enqueue(int(input.rawAdc));
+        if(amplitude.size()>view.samplingRateHz)amplitude.dequeue();
+        const auto mm=std::minmax_element(amplitude.cbegin(),amplitude.cend());
+        view.adcMin=*mm.first;view.adcMax=*mm.second;
+        const ProcessingResult result = processor.processSample(adc);
+
+        const bool valid = result.heartRate.status == HeartRateStatus::Valid
+            && result.heartRate.bpm && result.quality.acceptable();
+
+        MonitorPoint point;
+        point.rawAdc = static_cast<double>(input.rawAdc);
+        point.filteredAdc = result.filteredAdc;
+        point.heartRateValid = valid;
+        point.timeMs=input.sampledAtUtcMs;
+        view.recentPoints.append(point);
+        while(view.recentPoints.size()>8*view.samplingRateHz+1 ||
+              point.timeMs-view.recentPoints.first().timeMs>8000)view.recentPoints.removeFirst();
+        view.heartRateStatus = valid ? QStringLiteral("VALID")
+            : (result.heartRate.status == HeartRateStatus::Calculating
+                   ? QStringLiteral("CALCULATING") : QStringLiteral("INVALID"));
+        view.qualityGrade = qualityLevelKey(result.quality.level);
+        view.qualityScore = result.quality.score;
+        view.qualityMessage = result.quality.message.isEmpty()
+            ? result.heartRate.message : result.quality.message;
+
+        // 一次界面刷新可能跨过多条采样，短暂保留原因，进度始终反映实际连续点数。
+        if(result.resetWindow){
+            view.resetReason=result.quality.message;
+            reasonTicks=view.samplingRateHz;
+            view.alertNotice.clear();
+            view.qualityScore.reset();
+        }else if(reasonTicks>0 && --reasonTicks==0){
+            view.resetReason.clear();
+        }
+        view.collected=result.resetWindow?0:result.analysisWindow.sampleCount;
+        view.detectedBeats=result.quality.detectedBeats;
+        if(valid)view.heartRateBpm=*result.heartRate.bpm;
+        else view.heartRateBpm.reset();
+        return result;
+    }
+};
+
 class AlertEpisode final {
 public:
     explicit AlertEpisode(const storage::AlertRule &rule) : m_rule(rule) {}
@@ -134,7 +203,7 @@ bool MonitoringService::startMonitoring(const MonitorRequest &request, QString *
         }
         return false;
     }
-    if (request.subject.id < 1 || !request.subject.isActive
+    if ((!request.checkOnly && (request.subject.id < 1 || !request.subject.isActive))
         || request.device.id < 1 || !request.device.isActive
         || (request.device.origin == "REAL" ? (request.port.isEmpty() || !request.replayPath.isEmpty()
             || request.device.deviceCode != "PLS00001") : request.device.origin != "SIMULATED" || !request.port.isEmpty() || request.checkOnly)
@@ -194,11 +263,19 @@ void MonitoringService::publish(const MonitorSnapshot &snapshot)
     m_snapshot = snapshot;
 }
 
-bool MonitoringService::checkHardware(Esp32Source &link,MonitorSnapshot &view,storage::StorageRepository &repo)
+bool MonitoringService::checkHardware(Esp32Source &link,MonitorSnapshot &view,storage::StorageRepository &repo,const domain::AcquisitionConfig &cfg)
 {
     // 校准和预览均不写入正式会话，校准成功后仍用同一串口重新启采。
     const bool preview=m_request.checkOnly;
     const int hz=view.samplingRateHz;
+    const int target=cfg.checkSeconds*hz+1;
+    const int analysisPoints=view.windowSamples;
+    if(!preview)view.windowSamples=target;
+    LiveAnalysis live;
+    auto analysis=SignalProcessor::create({view.configSnapshotId,view.configVersionNo,cfg,true});
+    if(!analysis){view.state="ERROR";view.message="无法初始化信号分析";publish(view);m_active.store(false);return false;}
+    QElapsedTimer silence;
+    silence.start();
     storage::CalibrationRecord record;
     record.deviceId=m_request.device.id;
     record.operatorLabel="PulseLab";
@@ -206,9 +283,10 @@ bool MonitoringService::checkHardware(Esp32Source &link,MonitorSnapshot &view,st
     record.protocolVersion="1";
     record.firmwareVersion=link.firmware;
     record.parametersJson=QString::fromUtf8(QJsonDocument(QJsonObject{
-        {"hz",hz},{"port",m_request.port},{"settleMs",3000},{"windowMs",10000}}).toJson(QJsonDocument::Compact));
+        {"hz",hz},{"port",m_request.port},{"settleMs",cfg.settleSeconds*1000},{"windowMs",cfg.checkSeconds*1000},
+        {"minSpan",cfg.minSpan},{"rateTolerance",cfg.rateTolerance}}).toJson(QJsonDocument::Compact));
     view.state=preview?"PREVIEW":"CHECKING";
-    view.message=preview?"实时预览，不写入测量数据":"信号检查：先稳定 3 秒，再检查 10 秒。";
+    view.message=preview?"实时预览，不写入测量数据":"正在检查采样质量";
     view.recentPoints.clear();
     publish(view);
     QEventLoop loop;
@@ -221,42 +299,71 @@ bool MonitoringService::checkHardware(Esp32Source &link,MonitorSnapshot &view,st
         outcome="LINK";view.message=msg;loop.quit();
     });
     QObject::connect(&link,&DataSource::batchGenerated,&loop,[&](const DataBatch &batch){
-        if(!batch.gaps.isEmpty())view.recentPoints.clear();
+        silence.restart();
+        if(!batch.gaps.isEmpty()){live.reset(view);analysis->noteGap();view.gapsDetected+=batch.gaps.size();}
         for(const auto &s:batch.samples){
             if(!outcome.isEmpty())break;
-            view.recentPoints.append({double(s.rawAdc),double(s.rawAdc),false});
-            if(view.recentPoints.size()>420)view.recentPoints.removeFirst();
             if(preview){
-                ++n;
-                if(n==1)firstUs=s.deviceUs;
-                if(n>1 && s.deviceUs>firstUs)view.measuredHz=(n-1)*1000000./(s.deviceUs-firstUs);
-                view.samplesReceived=n;
-                view.message="实板原码预览 · 不入库。结束预览后可开始校准。";
+                live.process(s,*analysis,view,true);
+                view.samplesReceived=++n;
+                view.message="实时预览 · 不保存数据";
                 continue;
             }
-            if(age.elapsed()<3000)continue;
+            view.recentPoints.append({double(s.rawAdc),double(s.rawAdc),false,s.sampledAtUtcMs});
+            if(view.recentPoints.size()>8*hz+1)view.recentPoints.removeFirst();
+            if(age.elapsed()<cfg.settleSeconds*1000)continue;
             if(!s.reliable || !batch.gaps.isEmpty())outcome="STREAM";
             else if(s.rawAdc==0 || s.rawAdc==4095)outcome="CLIP";
             if(n%hz==0){
-                if(firstUs>=0 && qAbs(1000000./(s.deviceUs-firstUs)-1)>0.02)outcome="TIMING";
+                if(firstUs>=0){
+                    view.measuredHz=hz*1000000./(s.deviceUs-firstUs);
+                    if(qAbs(view.measuredHz/hz-1)>cfg.rateTolerance/100.)outcome="TIMING";
+                }
                 firstUs=s.deviceUs;
             }
             lo=qMin(lo,int(s.rawAdc));hi=qMax(hi,int(s.rawAdc));
-            if(++n>=10*hz+1 && outcome.isEmpty())outcome=hi-lo<95?"WEAK":"REVIEW";
+            view.adcMin=lo;view.adcMax=hi;
+            if(++n>=target && outcome.isEmpty())outcome=hi-lo<cfg.minSpan?"WEAK":"REVIEW";
             if(!outcome.isEmpty())loop.quit();
         }
         view.elapsedMs=age.elapsed();
-        if(!preview)view.message=QStringLiteral("校准 · 稳定 3 秒，检查 10 秒 · 已检查 %1 / %2 点").arg(n).arg(10*hz+1);
+        if(!preview){
+            view.collected=n;
+            view.message=n==0
+                ? QStringLiteral("等待信号稳定，剩余 %1 秒").arg(qMax<qint64>(0,cfg.settleSeconds*1000-age.elapsed())/1000.,0,'f',1)
+                : QStringLiteral("连续检查 %1 秒 · 请保持手指静止，检查结束后确认波形。").arg(cfg.checkSeconds);
+        }
         publish(view);
     });
     QObject::connect(&timer,&QTimer::timeout,&loop,[&]{
         if(m_stopRequested.load())outcome="CANCEL";
-        else if(!preview && age.elapsed()>=20000)outcome="TIMEOUT";
+        else if(!preview && age.elapsed()>=(cfg.settleSeconds+cfg.checkSeconds+7)*1000)outcome="TIMEOUT";
+        else if(preview && m_pauseRequested.load() && link.state()==SourceState::Running){
+            link.pause();
+            if(link.state()==SourceState::Paused){
+                live.reset(view);analysis->noteGap();
+                view.state="PREVIEW_PAUSED";
+                view.heartRateStatus.clear();
+                view.message="预览已暂停，设备已停止采样。继续后重新预热。";
+                publish(view);
+            }
+        }else if(preview && !m_pauseRequested.load() && link.state()==SourceState::Paused){
+            link.resume();
+            if(link.state()==SourceState::Running){
+                silence.restart();view.state="PREVIEW";
+                view.message="已继续预览，等待新样本。";publish(view);
+            }
+        }
+        else if(preview && link.state()==SourceState::Running && silence.elapsed()>=500 && view.heartRateStatus!="NO_DATA"){
+            live.reset(view);analysis->noteGap();view.heartRateStatus="NO_DATA";
+            view.message="数据中断，请检查连接";publish(view);
+        }
         if(!outcome.isEmpty())loop.quit();
     });
     timer.start(30);
     age.start();
-    if(link.start())loop.exec();
+    if(m_stopRequested.load())outcome="CANCEL";
+    else if(link.start())loop.exec();
     link.stop();
     timer.stop();
     QObject::disconnect(&link,nullptr,&loop,nullptr);
@@ -265,7 +372,16 @@ bool MonitoringService::checkHardware(Esp32Source &link,MonitorSnapshot &view,st
         view.message="请确认波形重复起伏且无明显干扰。30 秒内确认开始，或结束取消。";
         publish(view);
         age.restart();
-        while(!m_confirmed.load() && !m_stopRequested.load() && age.elapsed()<30000)msleep(30);
+        int shown=0;
+        while(!m_confirmed.load() && !m_stopRequested.load() && age.elapsed()<30000){
+            const int remaining=30-int(age.elapsed()/1000);
+            if(remaining!=shown){
+                shown=remaining;
+                view.message=QStringLiteral("波形是否稳定？请在 %1 秒内点击「确认并采集」，或取消校准。").arg(shown);
+                publish(view);
+            }
+            msleep(30);
+        }
         outcome=m_stopRequested.load()?"CANCEL":m_confirmed.load()?"CHECK_OK":"TIMEOUT";
     }
     if(!preview){
@@ -278,13 +394,21 @@ bool MonitoringService::checkHardware(Esp32Source &link,MonitorSnapshot &view,st
         }
     }
     view.elapsedMs=0;
+    view.windowSamples=analysisPoints;
     view.measuredHz=0;
+    live.reset(view);
+    view.qualityMessage.clear();view.heartRateStatus.clear();
     view.samplesReceived=0;
     view.recentPoints.clear();
     if(outcome=="CHECK_OK" && !m_stopRequested.load())return true;
     view.state=outcome=="CANCEL"?"STOPPED":"ERROR";
-    view.message=outcome=="CANCEL"?"已取消，未创建正式会话。":
-        !link.error.isEmpty()?link.error:"信号检查失败（"+outcome+"），检查探头与连接后重试。";
+    if(!link.error.isEmpty())view.message=link.error;
+    else if(outcome=="CANCEL")view.message=preview?"预览已结束，未保存测量数据。":"已取消校准，未创建正式会话。";
+    else if(outcome=="TIMEOUT")view.message="校准或确认超时，请重新开始校准。";
+    else if(outcome=="WEAK")view.message=QStringLiteral("幅度不足，峰峰值 %1 ADC，至少需要 %2 ADC。请调整探头后重试。").arg(hi-lo).arg(cfg.minSpan);
+    else if(outcome=="CLIP")view.message="ADC 达到量程端点，请检查接线和探头位置。";
+    else if(outcome=="TIMING")view.message="实测频率偏差超限，请检查连接后重试。";
+    else view.message="采样中断或超时，请检查端口与供电后重试。";
     publish(view);m_active.store(false);return false;
 }
 
@@ -303,6 +427,9 @@ void MonitoringService::run()
         view.alertNotice.clear();
         view.heartRateStatus.clear();
         view.measuredHz = 0;
+        view.resetReason.clear();
+        view.collected=view.detectedBeats=0;
+        view.adcMin=view.adcMax=-1;
     };
     auto fail = [&](const QString &message, const QString &terminal = QStringLiteral("ABORTED")) {
         clearLive();
@@ -357,6 +484,9 @@ void MonitoringService::run()
     }
     const QString mode = m_request.replayPath.isEmpty() ? QStringLiteral("LIVE")
                                                         : QStringLiteral("REPLAY");
+    view.configSnapshotId=storedSnapshot->id;
+    view.configVersionNo=storedSnapshot->versionNo;
+    view.windowSamples=(loadedConfig.hrWindowMs*loadedConfig.samplingRateHz+500)/1000;
     const bool real = m_request.device.origin == "REAL";
     std::unique_ptr<DataSource> source;
     if (real) {
@@ -371,7 +501,7 @@ void MonitoringService::run()
         if(!link->open(device->deviceCode,&problem)){fail(problem);return;}
         view.deviceName=device->deviceCode+" · "+m_request.port+" · "+link->firmware;
         view.samplingRateHz=loadedConfig.samplingRateHz;
-        if(!checkHardware(*link,view,repo)) return;
+        if(!checkHardware(*link,view,repo,loadedConfig)) return;
         source=std::move(link);
     }
     const qint64 startedAt = QDateTime::currentMSecsSinceEpoch();
@@ -381,7 +511,7 @@ void MonitoringService::run()
     session.origin = m_request.device.origin;
     session.inputMode = mode;
     session.configSnapshotId = storedSnapshot->id;
-    session.algorithmVersion = QString::fromLatin1(kSignalAlgorithmVersion);
+    session.algorithmVersion = QString::fromLatin1(real?kLiveAlgorithmVersion:kSignalAlgorithmVersion);
     session.appVersion = QStringLiteral("0.3.0");
     session.protocolVersion = QStringLiteral("未提供（SIMULATED 模拟数据）");
     session.firmwareVersion = QStringLiteral("未提供（SIMULATED 模拟数据）");
@@ -404,6 +534,7 @@ void MonitoringService::run()
     context.configSnapshotId = storedSnapshot->id;
     context.configVersionNo = storedSnapshot->versionNo;
     context.config = loadedConfig;
+    context.liveChecks = real;
     QString processorError;
     std::optional<SignalProcessor> processor = SignalProcessor::create(context, &processorError);
     if (!processor) {
@@ -474,11 +605,10 @@ void MonitoringService::run()
     AlertEpisode alerts(rule);
     QHash<qint64, qint64> rawIds;
     QQueue<qint64> sequenceOrder;
-    QQueue<int> amplitude;
+    LiveAnalysis live;
     const int keep = loadedConfig.hrWindowMs*view.samplingRateHz/1000 + 4;
     QElapsedTimer clock;
-    qint64 pausedMs=0, pauseAt=-1, rateStart=-1;
-    int rateSamples=0;
+    qint64 pausedMs=0, pauseAt=-1;
     bool timedOut=false;
     auto elapsed=[&]() -> qint64 {
         return clock.isValid() ? (pauseAt<0 ? clock.elapsed() : pauseAt)-pausedMs : 0;
@@ -489,6 +619,7 @@ void MonitoringService::run()
     QString fatalError;
     bool stopping = false;
     bool sourceFinished = false;
+    QString lastReset;
     bool streamTimedOut = false;
     bool streamRecovering = false;
     QElapsedTimer sampleAge;
@@ -538,7 +669,7 @@ void MonitoringService::run()
                          } else if (state == SourceState::Paused) {
                              pauseAt=clock.elapsed();
                              clearLive();
-                             processor->noteGap(); alerts.resetEpisode(); amplitude.clear();rateStart=-1;
+                             processor->noteGap(); alerts.resetEpisode(); live.reset(view);
                              view.recentPoints.clear();
                              view.state = QStringLiteral("PAUSED");
                              if (streamTimedOut) {
@@ -581,7 +712,7 @@ void MonitoringService::run()
                          }
                          if (!batch.gaps.isEmpty()) {
                              view.recentPoints.clear();
-                             amplitude.clear();rateStart=-1;
+                             live.reset(view);
                              processor->noteGap();
                              alerts.resetEpisode();
                          }
@@ -646,28 +777,12 @@ void MonitoringService::run()
                          filteredRows.reserve(batch.samples.size());
                          for (int i = 0; i < batch.samples.size(); ++i) {
                              const SourceSample &input = batch.samples.at(i);
-                             AdcSample adc;
-                             adc.sourceSeq = input.sourceSeq;
-                             adc.sampledAtUtcMs = input.sampledAtUtcMs;
-                             adc.rawAdc = input.rawAdc;
-                             if(real){
-                                 if(rateStart<0){rateStart=input.deviceUs;rateSamples=0;}
-                                 else if(++rateSamples>=view.samplingRateHz){
-                                     view.measuredHz=rateSamples*1000000./(input.deviceUs-rateStart);
-                                     rateStart=input.deviceUs;rateSamples=0;
-                                 }
-                                 amplitude.enqueue(int(input.rawAdc));
-                                 if(amplitude.size()>view.samplingRateHz)amplitude.dequeue();
-                                 const auto mm=std::minmax_element(amplitude.cbegin(),amplitude.cend());
-                                 adc.contactGood=input.reliable && input.rawAdc>0 && input.rawAdc<4095
-                                     && (amplitude.size()<view.samplingRateHz || *mm.second-*mm.first>=95);
-                             }
-                             const ProcessingResult result = processor->processSample(adc);
+                             const auto result=live.process(input,*processor,view,real);
                              storage::ProcessedSample processed;
                              processed.rawSampleId = insertedRaw.at(i);
                              processed.filteredValue = result.filteredAdc;
                              processed.configSnapshotId = storedSnapshot->id;
-                             processed.algorithmVersion = QString::fromLatin1(kSignalAlgorithmVersion);
+                             processed.algorithmVersion = result.algorithmVersion;
                              processed.computedAtUtcMs = now;
                              filteredRows.append(processed);
 
@@ -678,30 +793,11 @@ void MonitoringService::run()
                              const QString firedKind = alerts.step(result);
                              const bool statusChanged = status != lastStoredStatus;
                              const bool persistResult = statusChanged || (++resultCounter % resultStride == 0)
-                                 || !firedKind.isEmpty();
-                             MonitorPoint point;
-                             point.rawAdc = static_cast<double>(input.rawAdc);
-                             point.filteredAdc = result.filteredAdc;
-                             point.heartRateValid = valid;
-                             view.recentPoints.append(point);
-                             if (view.recentPoints.size() > 420) {
-                                 view.recentPoints.remove(0, view.recentPoints.size() - 420);
-                             }
-                             view.heartRateStatus = valid ? QStringLiteral("VALID")
-                                 : (result.heartRate.status == HeartRateStatus::Calculating
-                                        ? QStringLiteral("CALCULATING") : QStringLiteral("INVALID"));
-                             view.qualityGrade = qualityLevelKey(result.quality.level);
-                             view.qualityScore = result.quality.score;
-                             view.qualityMessage = result.quality.message.isEmpty()
-                                 ? result.heartRate.message : result.quality.message;
-                             if (valid) {
-                                 view.heartRateBpm = *result.heartRate.bpm;
-                                 if (streamRecovering) {
-                                     streamRecovering = false;
-                                     view.message = activeMessage();
-                                 }
-                             } else {
-                                 view.heartRateBpm.reset();
+                                 || !firedKind.isEmpty() || (result.resetWindow && lastReset!=result.quality.message);
+                             lastReset=result.resetWindow ? result.quality.message : QString();
+                             if (valid && streamRecovering) {
+                                 streamRecovering=false;
+                                 view.message=activeMessage();
                              }
                              if (persistResult) {
                                  auto firstId = rawIds.constFind(result.analysisWindow.firstSourceSeq);
@@ -717,7 +813,7 @@ void MonitoringService::run()
                                  row.qualityReason = result.quality.message;
                                  row.resultReason = result.heartRate.message;
                                  row.configSnapshotId = storedSnapshot->id;
-                                 row.algorithmVersion = QString::fromLatin1(kSignalAlgorithmVersion);
+                                 row.algorithmVersion = result.algorithmVersion;
                                  row.computedAtUtcMs = now;
                                  resultRows.append(row);
                                  if (!firedKind.isEmpty()) {
@@ -818,7 +914,7 @@ void MonitoringService::run()
             streamTimedOut = true;
             view.elapsedMs=elapsed();
             view.recentPoints.clear();
-            amplitude.clear();rateStart=-1;view.measuredHz=0;
+            live.reset(view);
             streamRecovering = false;
             // Treat a silent source like an explicit gap: discard
             // in-flight filter/HR windows and end alert episodes.

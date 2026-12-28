@@ -440,6 +440,10 @@ AlertsWorkspace::AlertsWorkspace(services::AlertService &alerts, QWidget *parent
     field(m_impl->duration);
     field(m_impl->cooldown);
     m_impl->enabled = new QCheckBox(QStringLiteral("启用此本地规则版本"), editor);
+    m_impl->lower->setObjectName("alertLower");
+    m_impl->upper->setObjectName("alertUpper");
+    m_impl->duration->setObjectName("alertDuration");
+    m_impl->enabled->setObjectName("alertEnabled");
     m_impl->ruleNote = new QLineEdit(editor);
     m_impl->ruleNote->setProperty("authField", true);
     m_impl->ruleNote->setProperty("workspaceField", true);
@@ -651,6 +655,7 @@ HistoryWorkspace::HistoryWorkspace(services::HistoryService &history,
         if(m_impl->to->hasFocus())m_impl->to->setProperty("edited",true);
     });
     m_impl->origin = new QComboBox(filters);
+    m_impl->origin->setObjectName("historyOrigin");
     m_impl->origin->addItem(QStringLiteral("模拟 SIMULATED"), QStringLiteral("SIMULATED"));
     m_impl->origin->addItem(QStringLiteral("实板 REAL"), QStringLiteral("REAL"));
     if(QCoreApplication::applicationName()=="PulseLabHardware")m_impl->origin->setCurrentIndex(1);
@@ -891,6 +896,7 @@ ReportWorkspace::ReportWorkspace(services::ReportService &reports,
         if(m_impl->to->hasFocus())m_impl->to->setProperty("edited",true);
     });
     m_impl->origin = new QComboBox(panel);
+    m_impl->origin->setObjectName("reportOrigin");
     m_impl->origin->addItem(QStringLiteral("模拟 SIMULATED"), QStringLiteral("SIMULATED"));
     m_impl->origin->addItem(QStringLiteral("实板 REAL"), QStringLiteral("REAL"));
     if(QCoreApplication::applicationName()=="PulseLabHardware")m_impl->origin->setCurrentIndex(1);

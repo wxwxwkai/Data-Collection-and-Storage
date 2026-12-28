@@ -65,6 +65,11 @@ private:
     QSpinBox *m_hrWindow = nullptr;
     QSpinBox *m_hrMin = nullptr;
     QSpinBox *m_hrMax = nullptr;
+    QSpinBox *m_settle = nullptr;
+    QSpinBox *m_check = nullptr;
+    QSpinBox *m_span = nullptr;
+    QSpinBox *m_tolerance = nullptr;
+    QLabel *m_plan = nullptr;
     QLabel *m_versionPill = nullptr;
     QLabel *m_configMessage = nullptr;
     QLabel *m_snapshotInfo = nullptr;

@@ -7,6 +7,7 @@ class AcquisitionTest final : public QObject {
 
 private slots:
     void initTestCase();
+    void realPortProtocolAndTimedStop();
     void configurationValidationAndStoredRoundTrip();
     void snapshotsAreVersionedPersistentAndImmutable();
     void simulatorIsDeterministicAndCoversAllScenarios();

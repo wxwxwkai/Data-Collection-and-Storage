@@ -7,6 +7,7 @@ class ProcessingTest final : public QObject {
 
 private slots:
     void initTestCase();
+    void realtimeGuardResetsImmediately();
     void factoryHonorsFrozenConfigurationAndWindowSizes();
     void causalFiltersAndResultMetadataAreTraceable();
     void warmupRequiresAFullWindowBeforeAnyHeartRate();

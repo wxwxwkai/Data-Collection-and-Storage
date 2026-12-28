@@ -65,6 +65,7 @@ qt_add_library(pulselab_datasource STATIC
     src/datasource/data_source.h
     src/datasource/data_source.cpp
     src/datasource/esp32_source.cpp
+    src/datasource/esp32_port.cpp
     src/datasource/esp32_source.h
     src/datasource/simulated_data_source.h
     src/datasource/simulated_data_source.cpp
@@ -175,6 +176,11 @@ set_target_properties(pulselab_db PROPERTIES OUTPUT_NAME "pulselab_db")
 
 include(CTest)
 if(BUILD_TESTING)
+    qt_add_executable(tst_monitor_controls tests/tst_monitor_controls.cpp "${PULSELAB_RESOURCES}")
+    target_link_libraries(tst_monitor_controls PRIVATE pulselab_ui pulselab_services Qt6::Test Qt6::Widgets)
+    add_test(NAME pulse_controls COMMAND tst_monitor_controls)
+    set_tests_properties(pulse_controls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1" TIMEOUT 65)
+
     qt_add_executable(tst_ui_smoke
         tests/tst_ui_smoke.cpp
         "${PULSELAB_RESOURCES}"

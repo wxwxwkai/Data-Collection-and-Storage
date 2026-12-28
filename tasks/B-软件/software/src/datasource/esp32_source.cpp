@@ -3,9 +3,7 @@
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QThread>
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#endif
+
 
 namespace pulselab::datasource {
 namespace {
@@ -52,33 +50,14 @@ Esp32Source::Esp32Source(QString port,int hz) : m_port(port), rate(hz)
 Esp32Source::~Esp32Source()
 {
     stop();
-#ifdef Q_OS_WIN
-    if(handle) CloseHandle(handle);
-#endif
+    closePort();
 }
 bool Esp32Source::open(QString expected,QString *why)
 {
     auto reject=[&](QString msg){*why=msg;return false;};
     if((rate!=50 && rate!=100) || !QRegularExpression("^COM[1-9][0-9]{0,3}$").match(m_port).hasMatch())
         return reject("请选择正确的 COM 端口，硬件只支持 50 或 100 Hz。");
-#ifdef Q_OS_WIN
-    const auto path=(QStringLiteral("\\\\.\\")+m_port).toStdWString();
-    handle=CreateFileW(path.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,0,nullptr);
-    if(handle==INVALID_HANDLE_VALUE){
-        handle=nullptr;
-        return reject(m_port+" 无法打开，请关闭波形工具并检查 USB 或蓝牙连接。");
-    }
-    DCB d{};
-    d.DCBlength=sizeof(d);
-    if(!GetCommState(handle,&d))return reject("读取串口参数失败");
-    d.BaudRate=115200;d.ByteSize=8;d.Parity=NOPARITY;d.StopBits=ONESTOPBIT;
-    d.fBinary=TRUE;d.fParity=d.fOutxCtsFlow=d.fOutxDsrFlow=d.fOutX=d.fInX=FALSE;
-    d.fDtrControl=DTR_CONTROL_DISABLE;d.fRtsControl=RTS_CONTROL_DISABLE;
-    d.fAbortOnError=d.fDsrSensitivity=d.fNull=FALSE;
-    COMMTIMEOUTS timeouts{MAXDWORD,0,0,0,800};
-    if(!SetCommState(handle,&d)||!SetCommTimeouts(handle,&timeouts))return reject("串口配置失败");
-    QThread::msleep(1050);
-    PurgeComm(handle,PURGE_RXCLEAR);
+    if(!openPort(why))return false;
     QList<QByteArray> f;
     if(!transfer("HELLO",f))return reject(error);
     if(f.size()!=9 || f[0]!="I" || f[3]!=expected.toLatin1() ||
@@ -89,30 +68,15 @@ bool Esp32Source::open(QString expected,QString *why)
     m_boot=f[4];firmware=QString::fromLatin1(f[5]);
     if(!transfer("RATE,"+QByteArray::number(rate),f))return reject(error);
     return true;
-#else
-    return reject("当前实板串口适配器仅支持 Windows");
-#endif
+
 }
-bool Esp32Source::readAvailable()
-{
-#ifdef Q_OS_WIN
-    char bytes[4096]; DWORD n=0;
-    if(ReadFile(handle,bytes,sizeof(bytes),&n,nullptr)){
-        buffer.append(bytes,n);
-        if(buffer.size()<32768)return true;
-    }
-#endif
-    error="串口读取失败或积压过多，检查设备后重新连接。";
-    return false;
-}
+
 bool Esp32Source::transfer(const QByteArray &command,QList<QByteArray> &reply)
 {
-#ifdef Q_OS_WIN
     const QByteArray key=QByteArray::number(++id);
     const auto wire=encode("C,1,"+key+","+command);
     for(int attempt=0;attempt<2;++attempt){
-        DWORD written=0;
-        if(!WriteFile(handle,wire.constData(),DWORD(wire.size()),&written,nullptr)||written!=DWORD(wire.size()))break;
+        if(!sendWire(wire))break;
         QElapsedTimer wait;
         wait.start();
         while(wait.elapsed()<1000){
@@ -130,7 +94,6 @@ bool Esp32Source::transfer(const QByteArray &command,QList<QByteArray> &reply)
             QThread::msleep(4);
         }
     }
-#endif
     error=QString::fromLatin1(command)+" 未收到正确应答，请检查端口或重新开启蓝牙。";
     return false;
 }
