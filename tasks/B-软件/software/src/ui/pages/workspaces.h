@@ -28,6 +28,7 @@ public:
                          services::SubjectDeviceService &directory,
                          QWidget *parent = nullptr);
     ~MonitoringWorkspace() override;
+    void showEvent(QShowEvent *event) override;
 
 private:
     struct Impl;
@@ -39,6 +40,7 @@ public:
     explicit AlertsWorkspace(services::AlertService &alerts,
                              QWidget *parent = nullptr);
     ~AlertsWorkspace() override;
+    void showEvent(QShowEvent *event) override;
     void setOperatorLabel(const QString &label);
 
 private:
@@ -52,6 +54,7 @@ public:
                      services::SubjectDeviceService &directory,
                      QWidget *parent = nullptr);
     ~HistoryWorkspace() override;
+    void showEvent(QShowEvent *event) override;
 
 private:
     struct Impl;
@@ -64,6 +67,7 @@ public:
                     services::SubjectDeviceService &directory,
                     QWidget *parent = nullptr);
     ~ReportWorkspace() override;
+    void showEvent(QShowEvent *event) override;
     void setOperatorLabel(const QString &label);
 
 private:

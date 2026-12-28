@@ -46,6 +46,7 @@ public:
     DirectoryResult setSubjectActive(qint64 subjectId, bool active,
                                      qint64 nowUtcMs);
 
+    DirectoryResult registerPulseDevice(qint64 nowUtcMs);
     DirectoryResult registerSimulatedDevice(const QString &rawDisplayName,
                                             qint64 nowUtcMs);
     DirectoryResult renameDevice(qint64 deviceId, const QString &rawDisplayName,

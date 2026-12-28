@@ -179,7 +179,7 @@ SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QW
 {
     auto *header = new PageHeader(
         QStringLiteral("受测者与设备管理"),
-        QStringLiteral("管理教学假名与本地模拟设备，所有有效变更即时保存到本机数据库"),
+        QStringLiteral("管理教学假名与本地设备，所有有效变更即时保存到本机数据库"),
         this, QStringLiteral("步骤 04 · 本地存储"));
     auto *headerAdd = makeButton(QStringLiteral("新增受测者"), QStringLiteral("primary"),
                                  QStringLiteral("user-plus"), this);
@@ -322,7 +322,7 @@ SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QW
     devicesTitleRow->addStretch(1);
     devicesHeading->addLayout(devicesTitleRow);
     devicesHeading->addWidget(makeLabel(
-        QStringLiteral("登记本地模拟设备，编号与来源单独标记，不冒充真实硬件"),
+        QStringLiteral("此处新增模拟设备，实板从实时监测页登记"),
         QStringLiteral("muted"), devices));
     devicesTop->addLayout(devicesHeading, 1);
     devicesLayout->addLayout(devicesTop);
@@ -381,7 +381,7 @@ SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QW
                                       sourceStrip));
     sourceLayout->addWidget(makePill(QStringLiteral("模拟设备"), QStringLiteral("blue"),
                                      sourceStrip));
-    sourceLayout->addWidget(makePill(QStringLiteral("真实硬件未接入"), QStringLiteral("neutral"),
+    sourceLayout->addWidget(makePill(QStringLiteral("支持 ESP32 串口"), QStringLiteral("neutral"),
                                      sourceStrip));
     sourceLayout->addStretch();
     devicesLayout->addWidget(sourceStrip);
@@ -495,10 +495,10 @@ void SubjectDevicePage::beginDeviceEdit(qint64 id, const QString &displayName)
     m_deviceInput->setText(displayName);
     m_deviceInput->setFocus(Qt::ShortcutFocusReason);
     m_deviceInput->selectAll();
-    m_deviceFieldLabel->setText(QStringLiteral("编辑模拟设备显示名称"));
+    m_deviceFieldLabel->setText(QStringLiteral("编辑设备显示名称"));
     m_deviceSubmit->setText(QStringLiteral("保存修改"));
     m_deviceCancel->show();
-    setDeviceMessage(QStringLiteral("正在编辑已有模拟设备，保存后立即生效。"),
+    setDeviceMessage(QStringLiteral("正在编辑已有设备，保存后立即生效。"),
                      QStringLiteral("info"));
     updateDeviceCounter();
 }
@@ -569,9 +569,9 @@ void SubjectDevicePage::submitDevice()
             return;
         }
         cancelDeviceEdit();
-        setDeviceMessage(QStringLiteral("模拟设备显示名称已更新并保存到本机。"),
+        setDeviceMessage(QStringLiteral("设备显示名称已更新并保存到本机。"),
                          QStringLiteral("success"));
-        emit previewRequested(QStringLiteral("模拟设备名称已更新并保存。"));
+        emit previewRequested(QStringLiteral("设备名称已更新并保存。"));
     } else {
         const services::DirectoryResult result = m_service->registerSimulatedDevice(
             m_deviceInput->text(), now);
@@ -750,13 +750,13 @@ void SubjectDevicePage::reloadDeviceRows()
                 text->setSpacing(1);
                 QLabel *name = elidedNameLabel(
                     device.displayName, QStringLiteral("deviceName_%1").arg(device.id), row);
-                name->setToolTip(QStringLiteral("%1\n编号：%2\n来源：模拟设备（SIMULATED）\n创建：%3\n更新：%4")
+                name->setToolTip(QStringLiteral("%1\n编号：%2\n来源：%5\n创建：%3\n更新：%4")
                     .arg(device.displayName, device.deviceCode,
                          tooltipTimestamp(device.createdAtUtcMs),
-                         tooltipTimestamp(device.updatedAtUtcMs)));
+                         tooltipTimestamp(device.updatedAtUtcMs), device.origin));
                 text->addWidget(name);
                 auto *meta = makeLabel(
-                    QStringLiteral("SIMULATED · %1").arg(device.deviceCode),
+                    QStringLiteral("%1 · %2").arg(device.origin,device.deviceCode),
                     QStringLiteral("directoryMeta"), row);
                 meta->setObjectName(QStringLiteral("deviceCode_%1").arg(device.id));
                 meta->setMaximumWidth(kDirectoryNameWidth);
@@ -792,8 +792,8 @@ void SubjectDevicePage::reloadDeviceRows()
                         return;
                     }
                     const QString message = isActive
-                        ? QStringLiteral("模拟设备已停用，登记记录仍保留在本机。")
-                        : QStringLiteral("模拟设备已重新启用并保存到本机。");
+                        ? QStringLiteral("设备已停用，登记记录仍保留在本机。")
+                        : QStringLiteral("设备已重新启用并保存到本机。");
                     setDeviceMessage(message, QStringLiteral("success"));
                     refreshDirectory();
                     emit previewRequested(message);

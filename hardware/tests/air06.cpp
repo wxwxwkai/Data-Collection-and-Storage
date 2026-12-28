@@ -27,12 +27,12 @@ int main(int argc, char **argv) {
     assert(reply == frame(expected));
     if (expected[0] == 'I') {
       expected.replace(expected.find("PLS00001"), 8, "SIM00001");
-      expected.replace(expected.find("1.1.0"), 5, "0.0.0");
+      expected.replace(expected.find("1.2.0"), 5, "0.0.0");
       reply = frame(expected);
     }
     emit('<', reply);
   };
-  command("1,HELLO", "I,1,1,PLS00001,1234ABCD,1.1.0,100,0,0");
+  command("1,HELLO", "I,1,1,PLS00001,1234ABCD,1.2.0,100,0,0");
   command("2,RATE," + rate, "A,1,2,RATE," + rate + ",0,0");
   command("3,START", "A,1,3,START," + rate + ",1,0");
 
@@ -42,7 +42,7 @@ int main(int argc, char **argv) {
     if (seq == 140 * hz) puts("#DISCONNECT");
     if (seq == 144 * hz) {
       puts("#OPEN");
-      command("4,HELLO", "I,1,4,PLS00001,1234ABCD,1.1.0," + rate + ",1,144000000");
+      command("4,HELLO", "I,1,4,PLS00001,1234ABCD,1.2.0," + rate + ",1,144000000");
     }
     unsigned second = seq / hz;
     // 每秒一个峰，作为恒值、削顶、缺口与重连前后的周期对照。

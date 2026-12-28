@@ -205,8 +205,40 @@ class PulseView : Form {
         g.DrawString((file!=null?"正在保存":"未在保存")+"    "+filename+"    "+rows+" 条",Font,Brushes.LightSteelBlue,22,h-54);
         g.DrawString("仅供教学观察    ·    信号不足时请检查探头，保持手指静止",Font,Brushes.LightSteelBlue,22,h-31);
     }
+    // 枚举只用于展示，不逐个打开端口或发送探测命令。
+    static string ChooseBluetoothPort(){
+        using(Form dialog=new Form()){
+            dialog.Text="蓝牙串口 · PulseView";
+            dialog.StartPosition=FormStartPosition.CenterScreen;
+            dialog.FormBorderStyle=FormBorderStyle.FixedDialog;
+            dialog.MaximizeBox=false;
+            dialog.MinimizeBox=false;
+            dialog.ClientSize=new Size(500,180);
+            dialog.Font=new Font("Microsoft YaHei UI",15,GraphicsUnit.Pixel);
+            Label hint=new Label{Text="请先配对 Pulse-PLS00001，再选择 Windows 分配的传出 COM 口。\n列表包含所有串口，不能仅凭端口号判断设备。"};
+            hint.SetBounds(18,16,465,55);
+            ComboBox ports=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
+            ports.SetBounds(18,82,300,32);
+            Button refresh=new Button{Text="刷新列表"};
+            refresh.SetBounds(334,80,145,32);
+            Button start=new Button{Text="连接并采集",Enabled=false,DialogResult=DialogResult.OK};
+            start.SetBounds(334,128,145,34);
+            ports.SelectedIndexChanged+=delegate{start.Enabled=ports.SelectedIndex>=0;};
+            refresh.Click+=delegate{
+                start.Enabled=false;
+                ports.Items.Clear();
+                try { ports.Items.AddRange(SerialPort.GetPortNames()); }
+                catch(Exception ex){ MessageBox.Show(ex.Message); }
+            };
+            dialog.Controls.AddRange(new Control[]{hint,ports,refresh,start});
+            dialog.Shown+=delegate{refresh.PerformClick();};
+            return dialog.ShowDialog()==DialogResult.OK ? (string)ports.SelectedItem : null;
+        }
+    }
     [STAThread] static void Main(string[] args){
         Application.EnableVisualStyles();
-        Application.Run(new PulseView(args.Length==0?"COM5":args[0]));
+        string port=args.Length==0?"COM5":args[0];
+        if(port=="--bluetooth")port=ChooseBluetoothPort();
+        if(port!=null)Application.Run(new PulseView(port));
     }
 }

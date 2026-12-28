@@ -111,7 +111,7 @@ class Monitor {
 
     uint64_t now = io.now();
     if (hello) {
-      snprintf(response, sizeof(response), "I,1,%lu,%s,%08X,1.1.0,%u,%u,%llu",
+      snprintf(response, sizeof(response), "I,1,%lu,%s,%08X,1.2.0,%u,%u,%llu",
                (unsigned long)id, io.device, boot, hz, unsigned(running),
                (unsigned long long)now);
     } else {
@@ -138,6 +138,17 @@ class Monitor {
   }
 
   bool canReceive() const { return used < capacity; }
+
+  bool idle() const { return !running && !plotting && !used && !length; }
+
+  // 换链路只清会话，不伪造重启，不复用旧链路的半帧、应答或控制请求。
+  void resetLink() {
+    running = plotting = false;
+    head = used = offset = length = lastId = 0;
+    fault = announced = 0;
+    hz = 100;
+    heartbeat = io.now() + 1000000;
+  }
 
   void receive(char c) {
     uint64_t now = io.now();

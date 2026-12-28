@@ -1,0 +1,5 @@
+ms=0 samples=600 bpm=1 quality=1 state=VALID
+ms=517 samples=600 bpm=0 quality=0 state=NO_DATA
+ms=4012 samples=601 bpm=0 quality=1 state=INVALID
+ms=11990 samples=1000 bpm=1 quality=1 state=VALID
+状态=COMPLETED 原码=1100 滤波=1100 结果=97 缺口=1 告警=2 断流保留轮次=0

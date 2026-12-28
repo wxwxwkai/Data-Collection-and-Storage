@@ -374,7 +374,7 @@ bool HistoryService::query(const HistoryFilter &filter, HistorySummary *result, 
             "FROM acquisition_gaps g JOIN sessions s ON s.id=g.session_id "
             "JOIN subjects su ON su.id=s.subject_id JOIN devices d ON d.id=s.device_id "
             "LEFT JOIN config_snapshots cs ON cs.id=s.config_snapshot_id "
-            "WHERE g.started_at_utc_ms >= ? AND g.started_at_utc_ms < ? AND s.origin=? "
+            "WHERE MAX(COALESCE(g.ended_at_utc_ms, g.started_at_utc_ms), g.started_at_utc_ms + 1) > ? AND g.started_at_utc_ms < ? AND s.origin=? "
             "AND (? = 0 OR s.subject_id = ?) AND (? = 0 OR s.device_id = ?) "
             "AND (? = 0 OR s.id = ?) ORDER BY g.started_at_utc_ms, g.id"))) {
         setError(error, gaps.lastError().text());
@@ -421,8 +421,7 @@ bool HistoryService::query(const HistoryFilter &filter, HistorySummary *result, 
             "SELECT COUNT(*) FROM acquisition_gaps g JOIN sessions s ON s.id=g.session_id "
             "WHERE s.origin=? AND (? = 0 OR s.subject_id = ?) AND (? = 0 OR s.device_id = ?) "
             "AND (? = 0 OR s.id = ?) AND g.started_at_utc_ms < ? "
-            "AND COALESCE(g.ended_at_utc_ms, g.started_at_utc_ms + 1) >= ? "
-            "AND g.started_at_utc_ms < ? AND COALESCE(g.ended_at_utc_ms, g.started_at_utc_ms + 1) >= ?"));
+            "AND MAX(COALESCE(g.ended_at_utc_ms, g.started_at_utc_ms), g.started_at_utc_ms + 1) > ?"));
         bucketGap.addBindValue(filter.origin);
         for (qint64 value : {filter.subjectId, filter.subjectId, filter.deviceId,
                              filter.deviceId, filter.sessionId, filter.sessionId}) {
@@ -431,11 +430,11 @@ bool HistoryService::query(const HistoryFilter &filter, HistorySummary *result, 
         const qint64 bucketEnd = point.bucketStartUtcMs + filter.bucketMs;
         bucketGap.addBindValue(qMin(filter.toUtcMs, bucketEnd));
         bucketGap.addBindValue(qMax(filter.fromUtcMs, point.bucketStartUtcMs));
-        bucketGap.addBindValue(qMin(filter.toUtcMs, bucketEnd));
-        bucketGap.addBindValue(qMax(filter.fromUtcMs, point.bucketStartUtcMs));
-        if (bucketGap.exec() && bucketGap.next()) {
-            point.gapCount = bucketGap.value(0).toInt();
+        if (!bucketGap.exec() || !bucketGap.next()) {
+            setError(error, bucketGap.lastError().text());
+            return false;
         }
+        point.gapCount = bucketGap.value(0).toInt();
     }
 
     QSqlQuery details(m_database.connection());
@@ -722,7 +721,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                             - (chart.height() - 32) * (point.averageBpm - lower) / (upper - lower);
                         polyline.append(QPointF(x, yy));
                     }
-                    previousBucket = point.bucketStartUtcMs;
+                    previousBucket = point.gapCount ? -1 : point.bucketStartUtcMs;
                 }
                 flush();
                 y += 174;
@@ -1020,7 +1019,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                 "s.algorithm_version, s.firmware_version, s.protocol_version, s.status FROM acquisition_gaps g "
                 "JOIN sessions s ON s.id=g.session_id JOIN subjects su ON su.id=s.subject_id "
                 "JOIN devices d ON d.id=s.device_id JOIN config_snapshots cs ON cs.id=s.config_snapshot_id "
-                "WHERE g.started_at_utc_ms>=? AND g.started_at_utc_ms<? "
+                "WHERE MAX(COALESCE(g.ended_at_utc_ms,g.started_at_utc_ms),g.started_at_utc_ms+1)>? AND g.started_at_utc_ms<? "
                 "AND s.origin=? AND (?=0 OR s.subject_id=?) AND (?=0 OR s.device_id=?) AND (?=0 OR s.id=?) ORDER BY g.id"));
             q.addBindValue(filter.fromUtcMs); q.addBindValue(filter.toUtcMs); q.addBindValue(filter.origin);
             for (qint64 v : {filter.subjectId, filter.subjectId, filter.deviceId, filter.deviceId,

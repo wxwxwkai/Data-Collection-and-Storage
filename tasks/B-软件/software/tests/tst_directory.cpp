@@ -324,7 +324,7 @@ void DirectoryTest::directoryPageCreatesEditsDisablesAndShowsSimulatedSource()
     QCOMPARE(deviceCount->text(), QStringLiteral("0"));
     QCOMPARE(storageValue->text(), QStringLiteral("正常"));
     QVERIFY(hasLabelText(&page, QStringLiteral("不采集真实身份证号")));
-    QVERIFY(hasLabelText(&page, QStringLiteral("真实硬件未接入")));
+    QVERIFY(hasLabelText(&page, QStringLiteral("支持 ESP32 串口")));
 
     // Invalid and duplicate UI input remains visible and never changes the count.
     QTest::mouseClick(subjectSubmit, Qt::LeftButton);

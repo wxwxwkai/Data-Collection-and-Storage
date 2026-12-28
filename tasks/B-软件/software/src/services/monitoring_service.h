@@ -11,7 +11,8 @@
 #include <atomic>
 #include <optional>
 
-namespace pulselab::storage { class Database; }
+namespace pulselab::storage { class Database; class StorageRepository; }
+namespace pulselab::datasource { class Esp32Source; }
 
 namespace pulselab::services {
 
@@ -43,6 +44,11 @@ struct MonitorSnapshot {
     qint64 resultsPersisted = 0;
     qint64 alertsTriggered = 0;
     qint64 gapsDetected = 0;
+    qint64 elapsedMs = 0;
+    int durationSeconds = 0;
+    double measuredHz = 0;
+    QString summary;
+    qint64 validSamples = 0;
     int backlog = 0;
     int pendingBatches = 0;
     std::optional<double> heartRateBpm;
@@ -62,13 +68,13 @@ struct MonitorRequest {
     QString scenario = QStringLiteral("NORMAL_REST");
     quint32 seed = 20261225U;
     QString replayPath;
+    QString port;
+    int durationSeconds = 0;
+    bool checkOnly = false;
 };
 
 /**
- * Steps 07 native acquisition pipeline. A dedicated QThread owns the
- * simulated/replay source, reference SignalProcessor, its own SQLite
- * connection and all writes. The GUI only submits a start request and polls a
- * bounded snapshot. No serial port or network API is referenced.
+ * 工作线程独占串口、算法和数据库连接，界面只读取有界快照。
  */
 class MonitoringService final : public QThread {
 public:
@@ -76,6 +82,7 @@ public:
     ~MonitoringService() override;
 
     bool startMonitoring(const MonitorRequest &request, QString *error = nullptr);
+    void confirmSignal() { m_confirmed.store(true); }
     void requestPause();
     void requestResume();
     void requestStop();
@@ -86,6 +93,8 @@ protected:
     void run() override;
 
 private:
+    std::atomic<bool> m_confirmed{false};
+    bool checkHardware(datasource::Esp32Source &,MonitorSnapshot &,storage::StorageRepository &);
     void publish(const MonitorSnapshot &snapshot);
     storage::Database &m_database;
     MonitorRequest m_request;

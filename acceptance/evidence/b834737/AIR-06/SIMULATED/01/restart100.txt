@@ -1,0 +1,3 @@
+状态=STOPPED 原码=1048 滤波=1048 结果=44 缺口=0 告警=1 断流保留轮次=0
+end=STOPPED bpm_present=1 quality_present=1 alert_present=1
+restart=STOPPED session=2 samples=148

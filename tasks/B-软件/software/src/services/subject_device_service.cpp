@@ -221,6 +221,20 @@ DirectoryResult SubjectDeviceService::registerSimulatedDevice(const QString &raw
                    QStringLiteral("暂时无法生成唯一的模拟设备编号，请稍后重试。"));
 }
 
+DirectoryResult SubjectDeviceService::registerPulseDevice(qint64 stamp)
+{
+    for (const auto &d : devices()) {
+        if (d.deviceCode == "PLS00001")
+            return d.isActive ? success() : failure(DirectoryError::DeviceNotFound,"请先在设备管理中启用 PLS00001。");
+    }
+    storage::Device device;
+    device.origin="REAL";
+    device.displayName="ESP32 · PLS00001";
+    device.deviceCode="PLS00001";
+    device.createdAtUtcMs=device.updatedAtUtcMs=stamp;
+    return m_repository.insertDevice(device)>0 ? success() : storageFailure();
+}
+
 DirectoryResult SubjectDeviceService::renameDevice(qint64 deviceId, const QString &rawDisplayName,
                                                     qint64 nowUtcMs)
 {

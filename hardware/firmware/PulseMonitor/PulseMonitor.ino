@@ -5,6 +5,7 @@
 #include <esp_random.h>
 #include <esp_timer.h>
 #include "PulseProtocol.h"
+#include "PulseTransport.h"
 
 #if !defined(CONFIG_IDF_TARGET_ESP32)
 #error "本工程只支持经典 ESP32，请选择 ESP32 Dev Module"
@@ -16,6 +17,7 @@ static_assert(sizeof(firstDevice) == 9, "编号长度应为八个字符");
 
 class Board {
  public:
+  PulseTransport link;
   adc_oneshot_unit_handle_t adc = nullptr;
   char device[9] = {};
 
@@ -47,11 +49,7 @@ class Board {
     return adc_oneshot_read(adc, ADC_CHANNEL_6, &raw) == ESP_OK ? raw : -1;
   }
   size_t send(const char *data, size_t count) {
-    // 唯一串口写入点，按当前可写容量分段发送。
-    int room = Serial.availableForWrite();
-    if (room <= 0) return 0;
-    if (count > size_t(room)) count = size_t(room);
-    return Serial.write(reinterpret_cast<const uint8_t *>(data), count);
+    return link.send(data, count);
   }
 };
 
@@ -59,17 +57,21 @@ Board board;
 pulse::Monitor<Board> monitor(board);
 
 void setup() {
-  Serial.begin(115200, SERIAL_8N1);
+  board.link.begin();
   bool identified = board.loadIdentity();
   bool ready = board.setupAdc();
   monitor.begin(esp_random(), identified, ready);
 }
 
 void loop() {
+  if (!board.link.poll(monitor, board.device, board.now())) {
+    delay(1);
+    return;
+  }
   monitor.tick();
   // 限制单轮接收量，避免连续输入饿死采样任务。
   for (int i = 0; i < 32 && monitor.canReceive(); ++i) {
-    int c = Serial.read();
+    int c = board.link.read();
     if (c < 0) break;
     monitor.receive(char(c));
   }

@@ -171,11 +171,11 @@ protected:
                 continue;
             }
             const QPointF qp(xAt(i), yAt(point.averageBpm));
-            if (hasPrevious && point.bucketStartUtcMs == previousStart + m_bucketMs) p.drawLine(m_last, qp);
+            if (hasPrevious && !point.gapCount && point.bucketStartUtcMs == previousStart + m_bucketMs) p.drawLine(m_last, qp);
             else p.drawEllipse(qp, 2.5, 2.5);
             m_last = qp;
             previousStart = point.bucketStartUtcMs;
-            hasPrevious = true;
+            hasPrevious = !point.gapCount;
             p.setBrush(QColor(QStringLiteral("#26C9BC")));
             p.setPen(Qt::NoPen);
             p.drawEllipse(QPointF(xAt(i), yAt(point.maximumBpm)), 2.2, 2.2);
@@ -389,7 +389,7 @@ AlertsWorkspace::AlertsWorkspace(services::AlertService &alerts, QWidget *parent
     refresh->setObjectName(QStringLiteral("alertRefreshButton"));
     recordsHead->addWidget(refresh);
     recordsLayout->addLayout(recordsHead);
-    m_impl->table = dataTable({QStringLiteral("触发时间"), QStringLiteral("受测者 · 模拟设备"),
+    m_impl->table = dataTable({QStringLiteral("触发时间"), QStringLiteral("受测者 · 设备"),
                                QStringLiteral("来源"), QStringLiteral("类型 · 实测 / 阈值"),
                                QStringLiteral("质量"), QStringLiteral("确认记录 / 操作")}, records);
     m_impl->table->setObjectName(QStringLiteral("alertsTable"));
@@ -625,7 +625,7 @@ HistoryWorkspace::HistoryWorkspace(services::HistoryService &history,
     m_impl->history = &history;
     m_impl->directory = &directory;
     auto *header = new PageHeader(QStringLiteral("历史趋势分析"),
-                                  QStringLiteral("按本地时间查询已持久化的模拟心率结果 · UTC 存储与比较 · 来源隔离、缺失不补零"), this,
+                                  QStringLiteral("按本地时间查询已保存的脉率结果 · UTC 存储与比较 · 来源隔离、缺失不补零"), this,
                                   QStringLiteral("步骤 10 · 趋势查询"));
     contentLayout()->addWidget(header);
     auto *filters = makeCard(QStringLiteral("card"), this);
@@ -647,9 +647,13 @@ HistoryWorkspace::HistoryWorkspace(services::HistoryService &history,
     m_impl->to->setObjectName(QStringLiteral("historyToEdit"));
     row1->addWidget(m_impl->from);
     row1->addWidget(m_impl->to);
+    connect(m_impl->to,&QDateTimeEdit::dateTimeChanged,this,[this]{
+        if(m_impl->to->hasFocus())m_impl->to->setProperty("edited",true);
+    });
     m_impl->origin = new QComboBox(filters);
     m_impl->origin->addItem(QStringLiteral("模拟 SIMULATED"), QStringLiteral("SIMULATED"));
-    m_impl->origin->addItem(QStringLiteral("真实 REAL（尚无实测）"), QStringLiteral("REAL"));
+    m_impl->origin->addItem(QStringLiteral("实板 REAL"), QStringLiteral("REAL"));
+    if(QCoreApplication::applicationName()=="PulseLabHardware")m_impl->origin->setCurrentIndex(1);
     field(m_impl->origin);
     row1->addWidget(m_impl->origin);
     row1->addStretch();
@@ -730,7 +734,7 @@ HistoryWorkspace::HistoryWorkspace(services::HistoryService &history,
     detailLayout->setContentsMargins(14, 12, 14, 12);
     detailLayout->setSpacing(6);
     detailLayout->addWidget(makeLabel(QStringLiteral("趋势明细（最近 100 条已落库结果）"), QStringLiteral("cardTitle"), detailCard));
-    m_impl->details = dataTable({QStringLiteral("计算时间"), QStringLiteral("受测者 · 模拟设备"),
+    m_impl->details = dataTable({QStringLiteral("计算时间"), QStringLiteral("受测者 · 设备"),
                                  QStringLiteral("状态"), QStringLiteral("心率 bpm"), QStringLiteral("质量"),
                                  QStringLiteral("结果 / 快照 / 算法版本")}, detailCard);
     m_impl->details->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -773,6 +777,19 @@ HistoryWorkspace::HistoryWorkspace(services::HistoryService &history,
     m_impl->query();
 }
 
+void HistoryWorkspace::showEvent(QShowEvent *e)
+{
+    PreviewPage::showEvent(e);
+    m_impl->reloadDirectory();
+    if(!m_impl->to->property("edited").toBool())m_impl->to->setDateTime(QDateTime::currentDateTime().addSecs(60));
+    m_impl->query();
+}
+
+void AlertsWorkspace::showEvent(QShowEvent *e)
+{
+    PreviewPage::showEvent(e);
+    m_impl->refresh();
+}
 HistoryWorkspace::~HistoryWorkspace() = default;
 
 // ================================================================= Report ====
@@ -870,9 +887,13 @@ ReportWorkspace::ReportWorkspace(services::ReportService &reports,
     main->addLayout(times);
     auto *filters = new QHBoxLayout;
     filters->setSpacing(8);
+    connect(m_impl->to,&QDateTimeEdit::dateTimeChanged,this,[this]{
+        if(m_impl->to->hasFocus())m_impl->to->setProperty("edited",true);
+    });
     m_impl->origin = new QComboBox(panel);
     m_impl->origin->addItem(QStringLiteral("模拟 SIMULATED"), QStringLiteral("SIMULATED"));
-    m_impl->origin->addItem(QStringLiteral("真实 REAL（尚无实测）"), QStringLiteral("REAL"));
+    m_impl->origin->addItem(QStringLiteral("实板 REAL"), QStringLiteral("REAL"));
+    if(QCoreApplication::applicationName()=="PulseLabHardware")m_impl->origin->setCurrentIndex(1);
     m_impl->subject = new QComboBox(panel);
     m_impl->device = new QComboBox(panel);
     m_impl->session = new QSpinBox(panel);
@@ -966,6 +987,17 @@ ReportWorkspace::ReportWorkspace(services::ReportService &reports,
     m_impl->refreshCondition();
 }
 
+void ReportWorkspace::showEvent(QShowEvent *e)
+{
+    PreviewPage::showEvent(e);
+    const auto oldSubject=m_impl->subject->currentData();
+    const auto oldDevice=m_impl->device->currentData();
+    m_impl->reloadDirectory();
+    m_impl->subject->setCurrentIndex(qMax(0,m_impl->subject->findData(oldSubject)));
+    m_impl->device->setCurrentIndex(qMax(0,m_impl->device->findData(oldDevice)));
+    if(!m_impl->to->property("edited").toBool())m_impl->to->setDateTime(QDateTime::currentDateTime().addSecs(60));
+    m_impl->refreshCondition();
+}
 ReportWorkspace::~ReportWorkspace() = default;
 void ReportWorkspace::setOperatorLabel(const QString &label)
 {

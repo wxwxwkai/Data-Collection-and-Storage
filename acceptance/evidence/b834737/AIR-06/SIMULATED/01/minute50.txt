@@ -1,0 +1,5 @@
+results=677 valid=317 gaps=2 buckets=4
+1798442940000 valid=60 gap=0
+1798443000000 valid=18 gap=0
+1798443060000 valid=187 gap=2
+1798443120000 valid=52 gap=1
