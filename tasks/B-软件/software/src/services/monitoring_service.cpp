@@ -74,6 +74,11 @@ public:
         return kind;
     }
 
+    // A stream interruption ends the current episode without consuming the
+    // cooldown. Any resumed out-of-range reading must start a fresh,
+    // fully-qualified episode; values from before the gap cannot extend it.
+    void resetEpisode() { clear(); }
+
 private:
     void clear()
     {
@@ -248,8 +253,8 @@ void MonitoringService::run()
     session.configSnapshotId = storedSnapshot->id;
     session.algorithmVersion = QString::fromLatin1(kSignalAlgorithmVersion);
     session.appVersion = QStringLiteral("0.3.0");
-    session.protocolVersion = QString();
-    session.firmwareVersion = QString();
+    session.protocolVersion = QStringLiteral("未提供（SIMULATED 模拟数据）");
+    session.firmwareVersion = QStringLiteral("未提供（SIMULATED 模拟数据）");
     session.sourceRef = m_request.replayPath.isEmpty()
         ? QStringLiteral("SIMULATED_GENERATOR") : m_request.replayPath;
     session.startedAtUtcMs = startedAt;
@@ -337,6 +342,17 @@ void MonitoringService::run()
     QString fatalError;
     bool stopping = false;
     bool sourceFinished = false;
+    bool streamTimedOut = false;
+    bool streamRecovering = false;
+    QElapsedTimer sampleAge;
+    sampleAge.start();
+    constexpr qint64 kNoSampleTimeoutMs = 500;
+
+    const auto activeMessage = [&]() {
+        return mode == QStringLiteral("REPLAY")
+            ? QStringLiteral("正在回放明确标注为 SIMULATED 的样例；不访问真实设备。")
+            : QStringLiteral("正在使用固定种子生成原始 ADC；不访问串口或真实传感器。");
+    };
 
     auto finish = [&](const QString &terminal) {
         view.state = terminal == QStringLiteral("COMPLETED") ? QStringLiteral("COMPLETED")
@@ -361,13 +377,20 @@ void MonitoringService::run()
                              sourceFinished = true;
                          } else if (state == SourceState::Paused) {
                              view.state = QStringLiteral("PAUSED");
-                             view.message = reason.isEmpty() ? QStringLiteral("采集已暂停，定时器停止产生样本。") : reason;
+                             if (streamTimedOut) {
+                                 view.message = QStringLiteral("采集断流后已暂停；当前心率与信号质量保持清空，恢复后须重新预热。");
+                             } else if (streamRecovering) {
+                                 view.message = QStringLiteral("采集恢复后已暂停；继续采集后完成重新预热。");
+                             } else {
+                                 view.message = reason.isEmpty() ? QStringLiteral("采集已暂停，定时器停止产生样本。") : reason;
+                             }
                              publish(view);
                          } else if (state == SourceState::Running) {
+                             sampleAge.restart();
                              view.state = QStringLiteral("RUNNING");
-                             view.message = mode == QStringLiteral("REPLAY")
-                                 ? QStringLiteral("正在回放明确标注为 SIMULATED 的样例；不访问真实设备。")
-                                 : QStringLiteral("正在使用固定种子生成原始 ADC；不访问串口或真实传感器。");
+                             if (!streamTimedOut && !streamRecovering) {
+                                 view.message = activeMessage();
+                             }
                              publish(view);
                          } else if (state == SourceState::Error) {
                              fatalError = reason.isEmpty() ? QStringLiteral("数据源发生错误。") : reason;
@@ -382,9 +405,18 @@ void MonitoringService::run()
                          ++view.pendingBatches;
                          const qint64 now = QDateTime::currentMSecsSinceEpoch();
                          view.samplesReceived += batch.samples.size();
-                         view.gapsDetected += batch.gaps.size();
+                         if (!batch.samples.isEmpty()) {
+                             sampleAge.restart();
+                             if (streamTimedOut) {
+                                 streamTimedOut = false;
+                                 streamRecovering = true;
+                                 alerts.resetEpisode();
+                                 view.message = QStringLiteral("采集已恢复：正在重新预热完整分析窗，当前值不沿用断流前的数据。");
+                             }
+                         }
                          if (!batch.gaps.isEmpty()) {
                              processor->noteGap();
+                             alerts.resetEpisode();
                          }
                          QVector<storage::RawSample> rawRows;
                          rawRows.reserve(batch.samples.size());
@@ -407,6 +439,35 @@ void MonitoringService::run()
                              rawIds.insert(batch.samples.at(i).sourceSeq, insertedRaw.at(i));
                          }
                          view.rawPersisted += insertedRaw.size();
+
+                         // Persist every discontinuity received from the source.
+                         // after_sample_id links to the last raw row before the
+                         // missing range when that row is available in this session.
+                         for (const SourceGap &gap : batch.gaps) {
+                             storage::AcquisitionGap gapRow;
+                             gapRow.sessionId = sessionId;
+                             if (gap.missingFromSeq > 0) {
+                                 const auto after = rawIds.constFind(gap.missingFromSeq - 1);
+                                 if (after != rawIds.cend()) {
+                                     gapRow.afterSampleId = after.value();
+                                 }
+                             }
+                             gapRow.missingFromSeq = gap.missingFromSeq;
+                             gapRow.missingToSeq = gap.missingToSeq;
+                             gapRow.startedAtUtcMs = gap.startedAtUtcMs;
+                             gapRow.endedAtUtcMs = gap.endedAtUtcMs;
+                             gapRow.kind = mode == QStringLiteral("REPLAY")
+                                 ? QStringLiteral("REPLAY_MISSING") : QStringLiteral("SEQ_GAP");
+                             gapRow.detail = mode == QStringLiteral("REPLAY")
+                                 ? QStringLiteral("回放样例显式声明的 SIMULATED 缺失序号区间；没有补零或改写为实测。")
+                                 : QStringLiteral("合成数据源在场景中模拟的缺失序号区间；没有补零或改写为实测。");
+                             storage::StorageError gapError;
+                             if (repo.insertAcquisitionGap(gapRow, &gapError) < 0) {
+                                 fatalError = QStringLiteral("采集缺口落库失败：%1").arg(gapError.message);
+                                 return;
+                             }
+                             ++view.gapsDetected;
+                         }
 
                          QVector<storage::ProcessedSample> filteredRows;
                          QVector<storage::ProcessedResult> resultRows;
@@ -453,6 +514,10 @@ void MonitoringService::run()
                                  ? result.heartRate.message : result.quality.message;
                              if (valid) {
                                  view.heartRateBpm = *result.heartRate.bpm;
+                                 if (streamRecovering) {
+                                     streamRecovering = false;
+                                     view.message = activeMessage();
+                                 }
                              } else {
                                  view.heartRateBpm.reset();
                              }
@@ -548,6 +613,7 @@ void MonitoringService::run()
         }
     });
     stopWatch.start();
+    sampleAge.restart();
     if (!source->start()) {
         fatalError = QStringLiteral("数据源无法启动。");
     }
@@ -560,6 +626,23 @@ void MonitoringService::run()
             loop.quit();
         } else if (stopping || sourceFinished) {
             loop.quit();
+        } else if (source->state() == SourceState::Running && !streamTimedOut
+                   && !m_pauseRequested.load() && !m_stopRequested.load()
+                   && sampleAge.elapsed() >= kNoSampleTimeoutMs) {
+            streamTimedOut = true;
+            streamRecovering = false;
+            // Treat a silent source like an explicit gap: discard
+            // in-flight filter/HR windows and end alert episodes.
+            processor->noteGap();
+            alerts.resetEpisode();
+            view.heartRateBpm.reset();
+            view.qualityScore.reset();
+            view.qualityGrade = QStringLiteral("UNKNOWN");
+            view.heartRateStatus = QStringLiteral("NO_DATA");
+            view.qualityMessage = QStringLiteral("采集断流，当前信号质量已清空，等待新样本。");
+            view.alertNotice.clear();
+            view.message = QStringLiteral("采集断流：连续 500 ms 未收到新的合成样本；当前心率与信号质量已清空，恢复后须重新预热完整分析窗。");
+            publish(view);
         }
     });
     while (fatalError.isEmpty() && !sourceFinished && !m_stopRequested.load()
@@ -573,7 +656,7 @@ void MonitoringService::run()
     QObject::disconnect(source.get(), nullptr, nullptr, nullptr);
     const bool normal = fatalError.isEmpty() && sourceFinished;
     const QString terminal = !fatalError.isEmpty() ? QStringLiteral("ABORTED")
-        : (normal ? QStringLiteral("COMPLETED") : QStringLiteral("STOPPED"));
+        : (normal ? QStringLiteral("COMPLETED") : QStringLiteral("INTERRUPTED"));
     storage::StorageError finishError;
     if (!repo.finishSession(sessionId, terminal, QDateTime::currentMSecsSinceEpoch(), &finishError)) {
         fatalError = QStringLiteral("会话收尾失败：%1").arg(finishError.message);

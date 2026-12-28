@@ -87,11 +87,38 @@ struct HistoryDetail {
     qint64 windowEndRawId = -1;
     qint64 configSnapshotId = -1;
     QString algorithmVersion;
+    QString deviceCode;
+    int configVersionNo = 0;
+    QString firmwareVersion;
+    QString protocolVersion;
+};
+
+struct HistoryGap {
+    qint64 gapId = -1;
+    qint64 sessionId = -1;
+    QString subjectAlias;
+    QString deviceName;
+    QString deviceCode;
+    QString origin;
+    QString inputMode;
+    qint64 startedAtUtcMs = 0;
+    std::optional<qint64> endedAtUtcMs;
+    std::optional<qint64> afterSampleId;
+    std::optional<qint64> missingFromSeq;
+    std::optional<qint64> missingToSeq;
+    QString kind;
+    QString detail;
+    qint64 configSnapshotId = -1;
+    int configVersionNo = 0;
+    QString algorithmVersion;
+    QString firmwareVersion;
+    QString protocolVersion;
 };
 
 struct HistorySummary {
     QVector<HistoryPoint> points;
     QVector<HistoryDetail> details;
+    QVector<HistoryGap> gaps;
     int totalCount = 0;
     int validCount = 0;
     int invalidCount = 0;

@@ -2,7 +2,7 @@
 
 教学脉搏监测项目的原生桌面客户端。软件基线是 **C++17 + Qt 6 Widgets + CMake**，数据库是本地 SQLite；不使用 Web、HTML 视图、QWebEngine 或 Python 运行时。
 
-> 当前按照《[软件任务卡](../任务卡.md)》`B-SW-v1.0` 完成了**步骤 01–11 的全部无硬件功能**：原生 C++/Qt 登录与本机账号、受测者与模拟设备目录、版本配置快照/合成源与回放、可配置信号处理，以及**实时监测入库、教学阈值告警与确认、历史趋势和 PDF/CSV 报告导出**。`PulseLab.exe` 启动先显示登录页；成功进入同一工作区后，界面 3 用真实 `PulseLab.PPG.Reference/1.0.0` 处理固定种子合成 ADC，实时显示原始/滤波波形、心率、质量与累计条数，并将处理结果、会话和告警落库；界面 4 可保存新规则版本、查看不可变告警并确认处理；界面 5 从 SQLite 查询、按时间桶聚合与列出明细；界面 6 导出原生 PDF 或 UTF-8 BOM CSV 并保留审计记录。界面 1、2 的目录和配置快照继续工作，账号仍支持修改昵称/密码、绑定本机手机号和退出登录。**没有接入真实串口、真实校准或 ESP32**；告警仅教学提示，不是医疗诊断。步骤 07–11 复用模式 v4，没有新增迁移或新的测试用例。
+> 当前按照《[软件任务卡](../任务卡.md)》`B-SW-v1.0` 完成了**步骤 01–11 的全部无硬件功能**：原生 C++/Qt 登录与本机账号、受测者与模拟设备目录、版本配置快照/合成源与回放、可配置信号处理，以及**实时监测入库、教学阈值告警与确认、历史趋势和 PDF/CSV 报告导出**。`PulseLab.exe` 启动先显示登录页；成功进入同一工作区后，界面 3 用真实 `PulseLab.PPG.Reference/1.0.0` 处理固定种子合成 ADC，实时显示原始/滤波波形、心率、质量与累计条数，并将处理结果、会话和告警落库；界面 4 可保存新规则版本、查看不可变告警并确认处理；界面 5 从 SQLite 查询、按时间桶聚合与列出明细；界面 6 导出原生 PDF 或 UTF-8 BOM CSV 并保留审计记录。界面 1、2 的目录和配置快照继续工作，账号仍支持修改昵称/密码、绑定本机手机号和退出登录。**没有接入真实串口、真实校准或 ESP32**；告警仅教学提示，不是医疗诊断。步骤 07–11 复用模式 v4，没有新增迁移或新的测试用例。**2026-12-28 已按 A 的验收问题清单修复 SW-DEF-0001～0006，并保留原软件、无新增测试用例**；修复口径与只读复核见 [步骤07–11工作流与验收修复](docs/monitoring-workflow.md)。
 
 ## 启动后先做什么
 
@@ -24,15 +24,15 @@
 | 00 | 本地账号登录 | 真实启动入口，账号校验与本地数据库 | [00-login.png](docs/previews/00-login.png) |
 | 01 | 受测者与设备管理 | **步骤 04 真实目录**，新增/改名/停用/启用持久化 | [01-subject-devices.png](docs/previews/01-subject-devices.png) |
 | 02 | 连接与校准 | **步骤 05 真实无硬件工作区**：配置快照、固化版本、合成生成/回放、暂停/停止与波形；真实串口和校准待步骤 12 | [02-connection-calibration.png](docs/previews/02-connection-calibration.png) |
-| 03 | 实时脉搏监测 | 原生界面预览，步骤 07 接算法与实时数据 | [03-monitoring.png](docs/previews/03-monitoring.png) |
-| 04 | 异常告警 | 原生界面预览，步骤 08 接规则/确认/建议 | [04-alerts.png](docs/previews/04-alerts.png) |
-| 05 | 历史趋势分析 | 原生界面预览，步骤 09 接查询与聚合 | [05-history.png](docs/previews/05-history.png) |
-| 06 | 报告导出 | 原生界面预览，步骤 10 接原生 PDF/CSV | [06-report.png](docs/previews/06-report.png) |
+| 03 | 实时脉搏监测 | **步骤 07 真实工作台**：真实参考算法、原始/滤波双波形、固化的配置/规则版本、监控线程写入 SQLite；断流清空旧读数并按新窗恢复 | [03-monitoring.png](docs/previews/03-monitoring.png) |
+| 04 | 异常告警 | **步骤 08 真实工作台**：教学阈值规则版本化保存、严格越限且持续触发、不可变告警记录与独立确认处理 | [04-alerts.png](docs/previews/04-alerts.png) |
+| 05 | 历史趋势分析 | **步骤 09 真实工作台**：SQLite 有效结果查询、UTC 半开范围与来源隔离、按桶统计趋势与明细，缺口不补零 | [05-history.png](docs/previews/05-history.png) |
+| 06 | 报告导出 | **步骤 10 真实工作台**：Qt 原生 PDF/43 列 CSV，一致筛选口径、原子落盘和导出审计 | [06-report.png](docs/previews/06-report.png) |
 | 07 | 账户设置：昵称 | 真实原生弹窗 | [07-account-settings.png](docs/previews/07-account-settings.png) |
 | 08 | 账户设置：登录密码 | 真实原生弹窗 | [08-account-password.png](docs/previews/08-account-password.png) |
 | 09 | 账户设置：手机号 | 真实原生弹窗 | [09-account-phone.png](docs/previews/09-account-phone.png) |
 
-所有预览由真实 Qt `LoginWindow`、`AccountSettingsDialog`、`MainWindow` 及页面控件渲染，不是网页截图或设计稿。登录成功前工作台与预览内容不可见。`docs/previews` 是截图目录名，不表示界面 01/02 仍是假页面：界面 1 由 `SubjectDevicePage` 读取实际数据库，界面 2 由 `ConnectionPage` 调用真实 `AcquisitionService`，截图中可见正在运行的合成波形、来源标识、当前采样率、计数与冻结版本。捕获脚本会自动在临时 SQLite 中创建一次性演示账号、3 个演示假名和 2 台模拟设备（其中各有一个停用状态）；演示配置为默认 100 Hz 快照 v1，随后仅启动一次合成生成会话，不追加新版本，截图中最新已存与会话冻结均为 v1。图中的 `preview_user`、`小艾同学`、`138****8000`、`教学受试者甲/乙/丙`、`模拟脉搏采集器 A/B`、`SIM-…` 都不是默认账号、默认隐私资料或真实硬件，捕获用临时根不会替换默认教学库。界面 3–6 的静态装饰/空状态明确写着等待测量、未配置等，不伪造测量。
+所有预览由真实 Qt `LoginWindow`、`AccountSettingsDialog`、`MainWindow` 及页面控件渲染，不是网页截图或设计稿。登录成功前工作台与预览内容不可见。`docs/previews` 是截图目录名；界面 01–06 都是真实工作台：`SubjectDevicePage` 读取实际目录，`ConnectionPage` 配置合成源/回放，界面 03 的监测线程处理合成流并入库，界面 04 读取规则/告警及确认记录，界面 05 查询 SQLite 结果并按桶绘图，界面 06 导出并列出本次实际生成的 PDF/CSV。捕获脚本只在临时 SQLite 中创建一次性演示账号、3 个演示假名、2 台模拟设备（各有一个停用状态），随后真实保存并启用规则 v1、运行 `NORMAL_FAST` 合成流直到有效心率/告警出现，暂停并结束、查询历史、导出 PDF 和 CSV 后再保存截图。图中的 `preview_user`、`小艾同学`、`138****8000`、`教学受试者甲/乙/丙`、`模拟脉搏采集器 A/B`、`SIM-…` 及所有读数都不是默认资料、预置测量或真实硬件数据。
 
 ## 环境与实测基线
 
@@ -74,7 +74,7 @@ scripts\run.cmd
 REM 构建并运行全部六套 Qt Test，使用 Qt offscreen
 scripts\test.cmd
 
-REM 重新捕获登录页、工作台、账户设置三页及六个主窗口页面为 PNG（含运行中的界面 2）
+REM 重新捕获登录页、账户设置三页及六个主窗口页面为 PNG（含运行中的界面 2、3和实际导出后的 04–06）
 scripts\capture.cmd
 ```
 
@@ -138,7 +138,7 @@ build\windows\bin\Release\pulselab_db.exe --data-root build\windows\demo\restore
 | `tst_processing` | `tests/tst_processing.*` | 步骤06十项业务 Qt Test（直接运行含 init/cleanup 共12 passed）：滤波因果口径/偶奇窗口/元数据、预热无 BPM、正常/噪声/接触/无信号/饱和/缺段、配置范围不可绕过、30/240 bpm 与 25/250 Hz 边界误差、缺口/时间跳变/重置/确定性 |
 | `tst_storage` | `tests/tst_storage.*` | 存储测试：迁移/幂等/摘要、路径/pragma/索引计划、仓储往返、拒绝非法事实、批次回滚、告警确认追加、备份恢复隔离、篡改/目标拒绝；适配模式 v4、目录更新及配置快照语义 |
 | `pulselab_signal_reference` | `tools/signal_reference.cpp` | 步骤06固定合成样例生成器：调用真实处理库，输出样本/配置/算法版本/逐场景最终结果到 `docs/samples/signal-processing-reference.json` |
-| `pulse_preview_capture` | `tests/preview_capture.cpp` | 独立开发/验收工具：在可清理的临时根准备演示数据，实际保存规则、运行合成快速心率并等待告警/结果落库，执行趋势查询及两次真实导出，校验 PDF 头和 CSV 23列对齐后保存十张真实 Qt 控件截图；不链接进应用 |
+| `pulse_preview_capture` | `tests/preview_capture.cpp` | 独立开发/验收工具：在可清理的临时根准备演示数据，实际保存规则、运行合成快速心率并等待告警/结果落库，执行趋势查询及 PDF/CSV 导出，校验 PDF 头和 CSV 43 列对齐后保存十张真实 Qt 控件截图；不链接进应用 |
 
 中文源码路径下本机 AUTOMOC 对该工程的 `Q_OBJECT` 目标失败，因此 `pulselab_datasource`、`pulselab_ui`、`tst_ui_smoke`、`tst_auth`、`tst_acquisition` 关闭 AUTOMOC 并维护手工生成 MOC；修改这些目标带 `Q_OBJECT` 的头文件后必须重新生成相应 MOC。`tst_storage` 与 `tst_directory` 不定义 `Q_OBJECT`，也保持 `AUTOMOC OFF` 的普通 C++/Qt 编译。这仍是纯 C++/Qt 原生构建，不引入外部代码生成运行时或脚本依赖。
 
@@ -157,11 +157,12 @@ build\windows\bin\Release\pulselab_db.exe --data-root build\windows\demo\restore
 
 Qt offscreen 环境可能打印 `QFontDatabase: Cannot find font directory` 警告但测试照常通过；真实 Windows 捕获中文完整显示。目录/连接页面通过真实 Qt 控件交互自动测试与独立渲染截图验证，未进行真人长时间手工试用；`01`/`02` 及后续页面展示的是捕获脚本临时库内一次性合成演示记录，不是应用预置数据，也不是真实测量。`pulse_processing` 直接运行 12 passed 与 CTest **6/6** 是两条实测证据：前者列算法断言通过项，后者证明独立进程、依赖与退出行为。步骤06的算法测试为合成/去标识 ADC 的工程验证，不是临床准确度试验。详见 [信号处理参考算法与验收](docs/signal-processing.md)、[配置、模拟数据源与合成回放](docs/synthetic-acquisition.md)、[受测者与设备目录验收](docs/subject-device-directory.md)、[账号设置验收](docs/authentication.md) 与 [步骤03存储记录](docs/storage.md)。
 
-## 步骤 07–11 无硬件集成结果（2026-12-25 实跑）
+## 步骤 07–11 无硬件集成结果（2026-12-28 验收缺陷修复后复跑）
 
-- `scripts\capture.cmd` 退出码 0：临时库真实启动 `MainWindow` 并驱动界面。`03-monitoring.png` 实拍到 `NORMAL_FAST` 112 bpm、GOOD/89%、会话 #1、原始/处理/结果入库持续增长及双波形；`04-alerts.png` 实拍到 `v1 · 已启用`、高心率 112.0 bpm / 阈值95.0触发1条及确认按钮；`05-history.png` 实拍到从 SQLite 查询的49条结果、17条有效、112.0均值、趋势曲线与明细；`06-report.png` 实拍到 PDF/CSV导出成功提示和最近两条实际文件。十张预览均由真实控件 `grab()` 生成，无网页截图或合成贴图。
-- 捕获工具从 `build/windows/capture-report-proof` 实际得到 PDF（`%PDF-1.4`、44377字节）和CSV（UTF-8 BOM、348685字节）；本次CSV共2355条数据记录（RAW 1153、PROCESSED 1153、RESULT 49），逐行解析均为23列且与表头对齐。PDF使用 `QPdfWriter`/原生 `QPainter` 生成；CSV报告包含来源、输入模式、时间、结果、质量与告警确认上下文。报告文件与审计是临时演示数据，不纳入交付目录；重新运行捕获会重建并校验。
-- `scripts\test.cmd` 最终 Release 复跑 **6/6通过**（`pulse_ui_smoke`、`pulse_auth`、`pulse_directory`、`pulse_acquisition`、`pulse_processing`、`pulse_storage`），约42秒；未新增测试用例，仍用既有回归确认未破坏步骤01–06。详细实现见 [数据字典](docs/data-dictionary.md)、[架构边界](docs/architecture.md) 与 [需求追踪](docs/requirements-traceability.md)。
+- `scripts\capture.cmd`（`scripts\pulselab.ps1 capture`）退出码 0：临时库真实启动 `MainWindow` 并驱动界面，先保存并启用教学规则 v1（60–95 bpm、连续 1.0 s、冷却 5 s），再运行 `NORMAL_FAST` 合成流，让实际监测/告警/趋势/报告数据出现在最终截图里。`03-monitoring.png` 实拍到合成快速心率 112 bpm、GOOD/89%、原始/处理/结果计数增长、已触发高心率提示及双波形；`04-alerts.png` 实拍到 `v1 · 已启用`、112.0 bpm / 阈值95.0触发1条及确认处理按钮；`05-history.png` 实拍到从 SQLite 查询的49条结果、17条有效、112.0均值、趋势曲线与明细；`06-report.png` 实拍到 PDF/CSV 导出成功提示和最近两条真实文件。十张预览均由真实控件 `grab()` 生成，无网页截图或合成贴图。
+- 捕获工具从临时 `build/windows/capture-report-proof` 实际得到 PDF（`%PDF-1.4`）和 UTF-8 BOM CSV（43 列）；导出件与审计只属于一次性演示，不纳入交付目录，重新运行捕获会重建并校验。历史明细、总览数字和导出件都来自同一临时 SQLite。
+- `scripts\test.cmd` 最终 Release 复跑 **6/6通过**（`pulse_ui_smoke`、`pulse_auth`、`pulse_directory`、`pulse_acquisition`、`pulse_processing`、`pulse_storage`），47.61 秒；未新增测试文件或测试方法，仍用既有回归确认未引入回归。步骤07–11验收修复的补充证据来自 A 的原回放 JSON/探针与只读导出核对，而非新增自动测试；详见 [步骤07–11工作流与验收修复](docs/monitoring-workflow.md)。
+- **验收修复摘要**：正常完成/主动停止/致命错误分别落为 `COMPLETED`/`INTERRUPTED`/`ABORTED` 且终态带结束时间；500 ms 无新样本清掉旧 BPM/质量并清零告警持续时间，恢复必须重新形成有效窗口；每个 `SourceGap` 持久化；CSV 输出 43 列且按记录类型值列对齐；RESULT 补齐设备号、采集/接收/处理时间、起止窗口追踪、快照与算法版本，固件/协议以“未提供（SIMULATED 模拟数据）”明确占位；未确认时确认时间留空、无效结果不给数值 BPM；PDF 不再输出虚构的 `#0` 快照块。
 
 ## 当前边界与明确未做
 
@@ -171,6 +172,6 @@ Qt offscreen 环境可能打印 `QFontDatabase: Cannot find font directory` 警�
 - 步骤 05 的合成源/合成回放只用于开发与教学演示，不是实测数据；步骤 07–11 的实时监测只消费 `SIMULATED` 合成流，原始样本、处理结果、会话、告警与导出审计均写入本地 SQLite。界面 3 的暂停不产生新样本、继续有界补发；结束监测会收尾会话且未完成窗口不生成心率结果。步骤 07–11 已交付的是**无硬件完整软件闭环**；真实串口、真实校准、ESP32 联调仍未开始，不能用合成演示当作实测或诊断。
 - 账号增补含注册、按角色登录、修改本人昵称/登录密码、可选本机手机号绑定和退出重登；没有默认管理员/默认密码、短信/邮箱验证码、手机号登录或找回密码、管理员用户管理页、角色级业务权限细分、云同步。手机号仅作本机可选资料，不做运营商/持有者验证。
 - 不登记真实受测者身份，不采集身份证号、病历或人脸；教学业务只用教学假名，账号表与教学业务数据独立。手机号只存于账号表，写入教学数据的仍是教学假名。
-- 受测者与设备“停用”保留数据库记录与历史，不提供物理删除；步骤 05 的合成会话在内存中运行，尚未选择受测者/真实设备或创建持久 `sessions` 行，因此“停用后不能作为新会话来源”的约束仍留到步骤 07 接入会话时验证。
+- 受测者与设备“停用”保留数据库记录与历史，不提供物理删除；步骤 07 及之后的持久监测会话只允许选择仍启用的项目和对应来源，历史结果继续保留。界面 2 的快速合成/回放工作区仍是步骤 05 的内存预览，不与界面 3 的持久监测会话混作一条；合成数据始终不作为真实测量。
 
-步骤 01–11 口径与实装文档：[架构边界](docs/architecture.md)、[数据字典（SQLite v4）](docs/data-dictionary.md)、[本地账号注册、登录与账户设置](docs/authentication.md)、[受测者与模拟设备目录](docs/subject-device-directory.md)、[配置、模拟数据源与合成回放](docs/synthetic-acquisition.md)、[信号处理参考算法与验收](docs/signal-processing.md)、[待硬件确认事项](docs/requests-to-hardware.md)、[需求追踪](docs/requirements-traceability.md)、[存储层验收记录](docs/storage.md)。
+步骤 01–11 口径与实装文档：[架构边界](docs/architecture.md)、[数据字典（SQLite v4）](docs/data-dictionary.md)、[本地账号注册、登录与账户设置](docs/authentication.md)、[受测者与模拟设备目录](docs/subject-device-directory.md)、[配置、模拟数据源与合成回放](docs/synthetic-acquisition.md)、[信号处理参考算法与验收](docs/signal-processing.md)、[步骤07–11工作流与验收修复](docs/monitoring-workflow.md)、[待硬件确认事项](docs/requests-to-hardware.md)、[需求追踪](docs/requirements-traceability.md)、[存储层验收记录](docs/storage.md)。

@@ -279,6 +279,7 @@ bool HistoryService::query(const HistoryFilter &filter, HistorySummary *result, 
     const QString where = QStringLiteral(
         " FROM processed_results pr JOIN sessions s ON s.id=pr.session_id "
         "JOIN subjects su ON su.id=s.subject_id JOIN devices d ON d.id=s.device_id "
+        "LEFT JOIN config_snapshots cs ON cs.id=pr.config_snapshot_id "
         "WHERE pr.computed_at_utc_ms >= ? AND pr.computed_at_utc_ms < ? AND s.origin = ? "
         "AND (? = 0 OR s.subject_id = ?) AND (? = 0 OR s.device_id = ?) "
         "AND (? = 0 OR s.id = ?) ");
@@ -366,10 +367,16 @@ bool HistoryService::query(const HistoryFilter &filter, HistorySummary *result, 
 
     QSqlQuery gaps(m_database.connection());
     if (!gaps.prepare(QStringLiteral(
-            "SELECT COUNT(*) FROM acquisition_gaps g JOIN sessions s ON s.id=g.session_id "
+            "SELECT g.id, g.session_id, su.alias, d.display_name, d.device_code, s.origin, "
+            "s.input_mode, g.started_at_utc_ms, g.ended_at_utc_ms, g.after_sample_id, "
+            "g.missing_from_seq, g.missing_to_seq, g.kind, g.detail, s.config_snapshot_id, cs.version_no, "
+            "s.algorithm_version, s.firmware_version, s.protocol_version "
+            "FROM acquisition_gaps g JOIN sessions s ON s.id=g.session_id "
+            "JOIN subjects su ON su.id=s.subject_id JOIN devices d ON d.id=s.device_id "
+            "LEFT JOIN config_snapshots cs ON cs.id=s.config_snapshot_id "
             "WHERE g.started_at_utc_ms >= ? AND g.started_at_utc_ms < ? AND s.origin=? "
             "AND (? = 0 OR s.subject_id = ?) AND (? = 0 OR s.device_id = ?) "
-            "AND (? = 0 OR s.id = ?)"))) {
+            "AND (? = 0 OR s.id = ?) ORDER BY g.started_at_utc_ms, g.id"))) {
         setError(error, gaps.lastError().text());
         return false;
     }
@@ -380,11 +387,34 @@ bool HistoryService::query(const HistoryFilter &filter, HistorySummary *result, 
                          filter.deviceId, filter.sessionId, filter.sessionId}) {
         gaps.addBindValue(value);
     }
-    if (!gaps.exec() || !gaps.next()) {
+    if (!gaps.exec()) {
         setError(error, gaps.lastError().text());
         return false;
     }
-    result->gapCount = gaps.value(0).toInt();
+    while (gaps.next()) {
+        HistoryGap gap;
+        gap.gapId = gaps.value(0).toLongLong();
+        gap.sessionId = gaps.value(1).toLongLong();
+        gap.subjectAlias = gaps.value(2).toString();
+        gap.deviceName = gaps.value(3).toString();
+        gap.deviceCode = gaps.value(4).toString();
+        gap.origin = gaps.value(5).toString();
+        gap.inputMode = gaps.value(6).toString();
+        gap.startedAtUtcMs = gaps.value(7).toLongLong();
+        if (!gaps.value(8).isNull()) gap.endedAtUtcMs = gaps.value(8).toLongLong();
+        if (!gaps.value(9).isNull()) gap.afterSampleId = gaps.value(9).toLongLong();
+        if (!gaps.value(10).isNull()) gap.missingFromSeq = gaps.value(10).toLongLong();
+        if (!gaps.value(11).isNull()) gap.missingToSeq = gaps.value(11).toLongLong();
+        gap.kind = gaps.value(12).toString();
+        gap.detail = gaps.value(13).toString();
+        gap.configSnapshotId = gaps.value(14).toLongLong();
+        gap.configVersionNo = gaps.value(15).toInt();
+        gap.algorithmVersion = gaps.value(16).toString();
+        gap.firmwareVersion = gaps.value(17).toString();
+        gap.protocolVersion = gaps.value(18).toString();
+        result->gaps.append(gap);
+    }
+    result->gapCount = result->gaps.size();
     for (HistoryPoint &point : result->points) {
         QSqlQuery bucketGap(m_database.connection());
         bucketGap.prepare(QStringLiteral(
@@ -413,7 +443,8 @@ bool HistoryService::query(const HistoryFilter &filter, HistorySummary *result, 
         "SELECT pr.id, pr.session_id, su.alias, d.display_name, s.origin, s.input_mode, "
         "pr.computed_at_utc_ms, pr.result_status, pr.heart_rate_bpm, pr.quality_score, "
         "pr.quality_grade, pr.quality_reason, pr.result_reason, pr.window_start_sample_id, "
-        "pr.window_end_sample_id, pr.config_snapshot_id, pr.algorithm_version ")
+        "pr.window_end_sample_id, pr.config_snapshot_id, pr.algorithm_version, "
+        "d.device_code, cs.version_no, s.firmware_version, s.protocol_version ")
         + where + QStringLiteral("ORDER BY pr.computed_at_utc_ms DESC, pr.id DESC LIMIT ? OFFSET ?");
     if (!details.prepare(detailSql)) {
         setError(error, details.lastError().text());
@@ -449,6 +480,10 @@ bool HistoryService::query(const HistoryFilter &filter, HistorySummary *result, 
         item.windowEndRawId = details.value(14).toLongLong();
         item.configSnapshotId = details.value(15).toLongLong();
         item.algorithmVersion = details.value(16).toString();
+        item.deviceCode = details.value(17).toString();
+        item.configVersionNo = details.value(18).toInt();
+        item.firmwareVersion = details.value(19).toString();
+        item.protocolVersion = details.value(20).toString();
         result->details.append(item);
     }
     return true;
@@ -598,7 +633,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
             painter.setPen(muted);
             painter.drawText(QRect(content.left(), content.top() + 44, content.width(), 38),
                              Qt::TextWordWrap,
-                             QStringLiteral("教学观察记录，不作为医疗诊断依据。来源：%1 · 时间口径：处理结果入库计算时间（本地接收）· 时区：%2")
+                             QStringLiteral("教学观察记录，不作为医疗诊断依据。来源：%1 · 结果时间口径：computed_at_utc_ms 处理计算时间 · 时区：%2")
                                  .arg(filter.origin, zone.id()));
             int y = content.top() + 96;
             auto section = [&](const QString &heading) {
@@ -620,6 +655,12 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                                  Qt::AlignLeft | Qt::AlignVCenter, text);
                 y += 21;
             };
+            auto subline = [&](const QString &text) {
+                painter.setPen(muted);
+                painter.drawText(QRect(content.left() + 24, y, content.width() - 48, 18),
+                                 Qt::AlignLeft | Qt::AlignVCenter, text);
+                y += 18;
+            };
             section(QStringLiteral("01  报告范围与筛选条件"));
             line(QStringLiteral("开始（含）：%1    结束（不含）：%2")
                      .arg(displayTime(filter.fromUtcMs, zone), displayTime(filter.toUtcMs, zone)));
@@ -631,6 +672,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
             line(QStringLiteral("导出时间：%1    导出人：%2")
                      .arg(displayTime(QDateTime::currentMSecsSinceEpoch(), zone),
                           operatorLabel.trimmed().isEmpty() ? QStringLiteral("本机用户") : operatorLabel.trimmed()));
+            line(QStringLiteral("时间字段：采集=sampled_at_utc_ms · 接收=received_at_utc_ms · 处理=computed_at_utc_ms。"));
             y += 6;
             section(QStringLiteral("02  趋势摘要"));
             if (summary.validCount == 0) {
@@ -686,7 +728,35 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                 y += 174;
             }
             y += 8;
-            section(QStringLiteral("03  告警与人工确认"));
+            section(QStringLiteral("03  采集缺口"));
+            if (summary.gaps.isEmpty()) {
+                line(QStringLiteral("所选范围内没有已持久化的采集缺口。"));
+            } else {
+                int shownGaps = 0;
+                for (const HistoryGap &g : summary.gaps) {
+                    if (shownGaps >= 8 || y > content.bottom() - 160) break;
+                    const QString end = g.endedAtUtcMs ? displayTime(*g.endedAtUtcMs, zone)
+                                                       : QStringLiteral("未提供（未闭合）");
+                    const QString missing = g.missingFromSeq
+                        ? (g.missingToSeq ? QStringLiteral("%1–%2").arg(*g.missingFromSeq).arg(*g.missingToSeq)
+                                          : QString::number(*g.missingFromSeq))
+                        : QStringLiteral("未提供");
+                    const QString after = g.afterSampleId
+                        ? QStringLiteral("#%1").arg(*g.afterSampleId) : QStringLiteral("未提供");
+                    line(QStringLiteral("缺口 #%1 · %2 · 会话 #%3 · %4 / %5")
+                             .arg(g.gapId).arg(g.kind).arg(g.sessionId).arg(g.subjectAlias, g.deviceName));
+                    subline(QStringLiteral("开始 %1 → 结束 %2 · 缺少序号 %3 · 关联前样本 %4 · 说明：%5")
+                                .arg(displayTime(g.startedAtUtcMs, zone), end, missing, after,
+                                     g.detail.trimmed().isEmpty() ? QStringLiteral("未提供") : g.detail.trimmed()));
+                    ++shownGaps;
+                }
+                if (shownGaps < summary.gaps.size()) {
+                    line(QStringLiteral("PDF 仅展示前 %1 条缺口；全部 %2 条见 CSV 或历史页面。")
+                             .arg(shownGaps).arg(summary.gaps.size()));
+                }
+            }
+            y += 8;
+            section(QStringLiteral("04  告警与人工确认"));
             if (alerts.isEmpty()) {
                 line(QStringLiteral("范围内没有触发告警。"));
             } else {
@@ -710,10 +780,10 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                 }
             }
             y += 8;
-            section(QStringLiteral("04  结果明细（最新优先）"));
+            section(QStringLiteral("05  结果明细（最新优先）"));
             int printed = 0;
             for (const HistoryDetail &d : summary.details) {
-                if (y > content.bottom() - 140 || printed >= 14) break;
+                if (y > content.bottom() - 260 || printed >= 14) break;
                 const QString bpm = d.heartRateBpm
                     ? QStringLiteral("%1 bpm").arg(*d.heartRateBpm, 0, 'f', 1)
                     : QStringLiteral("无有效心率");
@@ -732,26 +802,113 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                 line(QStringLiteral("范围内没有已持久化的处理结果。"));
             }
             y += 8;
-            section(QStringLiteral("05  版本与声明"));
-            line(QStringLiteral("实时处理算法：PulseLab.PPG.Reference/1.0.0；本报告由原生 Qt QPdfWriter 生成。"));
+            section(QStringLiteral("06  版本与声明"));
+            QVector<QStringList> versions;
+            QStringList seenVersionKeys;
+            auto collectVersion = [&](const QString &deviceCode, const QString &deviceName,
+                                      const QString &firmware, const QString &protocol,
+                                      const QString &algorithm, qint64 snapshotId, int versionNo) {
+                const QString key = QStringList{deviceCode, firmware, protocol, algorithm,
+                                                QString::number(snapshotId)}.join(QLatin1Char('|'));
+                if (seenVersionKeys.contains(key)) return;
+                seenVersionKeys.append(key);
+                const QString firmwareText = firmware.trimmed().isEmpty()
+                    ? QStringLiteral("未提供（模拟会话）") : firmware.trimmed();
+                const QString protocolText = protocol.trimmed().isEmpty()
+                    ? QStringLiteral("未提供（模拟会话）") : protocol.trimmed();
+                const QString algorithmText = algorithm.trimmed().isEmpty()
+                    ? QStringLiteral("未提供") : algorithm.trimmed();
+                versions.append(QStringList{
+                    QStringLiteral("设备 %1（%2） · 固件版本 %3 · 协议版本 %4")
+                        .arg(deviceCode, deviceName, firmwareText, protocolText),
+                    QStringLiteral("算法版本 %1 · 配置快照 #%2（版本 v%3）")
+                        .arg(algorithmText).arg(snapshotId).arg(versionNo)});
+            };
+            for (const HistoryDetail &d : summary.details) {
+                collectVersion(d.deviceCode, d.deviceName, d.firmwareVersion, d.protocolVersion,
+                               d.algorithmVersion, d.configSnapshotId, d.configVersionNo);
+            }
+            for (const HistoryGap &g : summary.gaps) {
+                collectVersion(g.deviceCode, g.deviceName, g.firmwareVersion, g.protocolVersion,
+                               g.algorithmVersion, g.configSnapshotId, g.configVersionNo);
+            }
+            if (versions.isEmpty()) {
+                line(QStringLiteral("所选范围内没有可关联的设备版本或算法版本记录。"));
+            } else {
+                int shownVersions = 0;
+                for (const QStringList &versionLines : versions) {
+                    if (shownVersions >= 4 || y > content.bottom() - 46) break;
+                    for (const QString &text : versionLines) {
+                        if (y > content.bottom() - 24) break;
+                        line(text);
+                    }
+                    ++shownVersions;
+                }
+                if (shownVersions < versions.size()) {
+                    line(QStringLiteral("其余 %1 组版本见 CSV 或数据字典。").arg(versions.size() - shownVersions));
+                }
+            }
             line(QStringLiteral("模拟来源不会伪装为真实测量；本报告不用于诊断、治疗或健康筛查。"));
             painter.end();
             written = true;
         }
     } else {
+        constexpr int kColumnCount = 43;
+        const QStringList header = {
+            QStringLiteral("记录类型"), QStringLiteral("会话ID"), QStringLiteral("受测者代号"),
+            QStringLiteral("设备名称"), QStringLiteral("来源"), QStringLiteral("输入模式"),
+            QStringLiteral("时间(UTC ms)"), QStringLiteral("显示时间"),
+            QStringLiteral("原始序号（GAP：起始序号）"), QStringLiteral("原始ADC（GAP：结束序号）"),
+            QStringLiteral("滤波值"), QStringLiteral("结果状态"),
+            QStringLiteral("心率bpm"), QStringLiteral("质量分"), QStringLiteral("质量等级"),
+            QStringLiteral("质量说明"), QStringLiteral("告警编号"), QStringLiteral("告警类型"),
+            QStringLiteral("阈值bpm"), QStringLiteral("规则版本"), QStringLiteral("确认人"),
+            QStringLiteral("确认时间"), QStringLiteral("确认备注"), QStringLiteral("设备号"),
+            QStringLiteral("采集时间(UTC ms)"), QStringLiteral("接收时间(UTC ms)"),
+            QStringLiteral("处理时间(UTC ms)"), QStringLiteral("结果窗口起始样本ID"),
+            QStringLiteral("结果窗口结束样本ID"), QStringLiteral("结果窗口起始序号"),
+            QStringLiteral("结果窗口结束序号"), QStringLiteral("结果窗口起始采集时间(UTC ms)"),
+            QStringLiteral("结果窗口结束采集时间(UTC ms)"), QStringLiteral("配置快照ID"),
+            QStringLiteral("配置版本号"), QStringLiteral("算法版本"), QStringLiteral("固件版本"),
+            QStringLiteral("协议版本"), QStringLiteral("会话状态"), QStringLiteral("缺口结束时间(UTC ms)"),
+            QStringLiteral("缺口关联样本ID"), QStringLiteral("缺口类型"), QStringLiteral("缺口说明")
+        };
         QTextStream stream(&file);
         stream.setEncoding(QStringConverter::Utf8);
         stream << QChar(0xFEFF);
-        stream << "记录类型,会话ID,受测者代号,设备名称,来源,输入模式,时间(UTC ms),显示时间,"
-                  "原始序号,原始ADC,滤波值,结果状态,心率bpm,质量分,质量等级,质量说明,"
-                  "告警编号,告警类型,阈值bpm,规则版本,确认人,确认时间,确认备注\r\n";
+        for (int i = 0; i < header.size(); ++i) {
+            if (i > 0) stream << ',';
+            stream << csvCell(header.at(i));
+        }
+        stream << "\r\n";
+        const auto blankRow = [&]() {
+            QStringList row;
+            for (int i = 0; i < kColumnCount; ++i) row.append(QString());
+            return row;
+        };
+        const auto emitRow = [&](QStringList cells) {
+            for (QString &cell : cells) cell = csvCell(cell);
+            stream << cells.join(',') << "\r\n";
+        };
+        const auto fillSessionTrace = [](QStringList &cells, const QSqlQuery &query, int first) {
+            cells[33] = query.value(first).toString();
+            cells[34] = query.value(first + 1).toString();
+            cells[35] = query.value(first + 2).toString();
+            cells[36] = query.value(first + 3).toString();
+            cells[37] = query.value(first + 4).toString();
+            cells[38] = query.value(first + 5).toString();
+        };
         QSqlQuery q(m_database.connection());
-        // Raw/processed samples use persisted receipt time within [from,to).
+        // Sample rows are selected by their persisted event time, as before.
+        // The explicit time columns below distinguish acquisition, receipt and processing.
         q.prepare(QStringLiteral(
             "SELECT 'RAW', rs.session_id, su.alias, d.display_name, s.origin, s.input_mode, "
-            "rs.received_at_utc_ms, rs.source_seq, rs.raw_adc, '' FROM raw_samples rs "
+            "rs.received_at_utc_ms, rs.source_seq, rs.raw_adc, d.device_code, rs.sampled_at_utc_ms, "
+            "rs.received_at_utc_ms, s.config_snapshot_id, cs.version_no, s.algorithm_version, "
+            "s.firmware_version, s.protocol_version, s.status FROM raw_samples rs "
             "JOIN sessions s ON s.id=rs.session_id JOIN subjects su ON su.id=s.subject_id "
-            "JOIN devices d ON d.id=s.device_id WHERE rs.received_at_utc_ms>=? AND rs.received_at_utc_ms<? "
+            "JOIN devices d ON d.id=s.device_id JOIN config_snapshots cs ON cs.id=s.config_snapshot_id "
+            "WHERE rs.received_at_utc_ms>=? AND rs.received_at_utc_ms<? "
             "AND s.origin=? AND (?=0 OR s.subject_id=?) AND (?=0 OR s.device_id=?) AND (?=0 OR s.id=?) "
             "ORDER BY rs.received_at_utc_ms, rs.id"));
         q.addBindValue(filter.fromUtcMs); q.addBindValue(filter.toUtcMs); q.addBindValue(filter.origin);
@@ -759,21 +916,27 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                          filter.sessionId, filter.sessionId}) q.addBindValue(v);
         if (q.exec()) {
             while (q.next()) {
-                QStringList c;
-                // Keep every record type aligned with the 23-column header.
-                for (int i = 0; i < 7; ++i) c << csvCell(q.value(i).toString());
-                c << csvCell(displayTime(q.value(6).toLongLong(), zone));
-                c << csvCell(q.value(7).toString()) << csvCell(q.value(8).toString());
-                for (int i = 0; i < 13; ++i) c << "";
-                stream << c.join(',') << "\r\n";
+                QStringList c = blankRow();
+                for (int i = 0; i < 7; ++i) c[i] = q.value(i).toString();
+                c[7] = displayTime(q.value(6).toLongLong(), zone);
+                c[8] = q.value(7).toString();
+                c[9] = q.value(8).toString();
+                c[23] = q.value(9).toString();
+                c[24] = q.value(10).toString();
+                c[25] = q.value(11).toString();
+                fillSessionTrace(c, q, 12);
+                emitRow(c);
             }
         } else { writeError = q.lastError().text(); }
         if (writeError.isEmpty()) {
             q.prepare(QStringLiteral(
                 "SELECT 'PROCESSED', ps.session_id, su.alias, d.display_name, s.origin, s.input_mode, "
-                "ps.computed_at_utc_ms, rs.source_seq, rs.raw_adc, ps.filtered_value FROM processed_samples ps "
-                "JOIN raw_samples rs ON rs.id=ps.raw_sample_id JOIN sessions s ON s.id=ps.session_id "
-                "JOIN subjects su ON su.id=s.subject_id JOIN devices d ON d.id=s.device_id "
+                "ps.computed_at_utc_ms, rs.source_seq, rs.raw_adc, ps.filtered_value, d.device_code, "
+                "rs.sampled_at_utc_ms, rs.received_at_utc_ms, ps.computed_at_utc_ms, ps.config_snapshot_id, "
+                "cs.version_no, ps.algorithm_version, s.firmware_version, s.protocol_version, s.status "
+                "FROM processed_samples ps JOIN raw_samples rs ON rs.id=ps.raw_sample_id "
+                "JOIN sessions s ON s.id=ps.session_id JOIN subjects su ON su.id=s.subject_id "
+                "JOIN devices d ON d.id=s.device_id JOIN config_snapshots cs ON cs.id=ps.config_snapshot_id "
                 "WHERE ps.computed_at_utc_ms>=? AND ps.computed_at_utc_ms<? AND s.origin=? "
                 "AND (?=0 OR s.subject_id=?) AND (?=0 OR s.device_id=?) AND (?=0 OR s.id=?) ORDER BY ps.id"));
             q.addBindValue(filter.fromUtcMs); q.addBindValue(filter.toUtcMs); q.addBindValue(filter.origin);
@@ -781,25 +944,36 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                              filter.sessionId, filter.sessionId}) q.addBindValue(v);
             if (q.exec()) {
                 while (q.next()) {
-                    QStringList c;
-                    for (int i = 0; i < 7; ++i) c << csvCell(q.value(i).toString());
-                    c << csvCell(displayTime(q.value(6).toLongLong(), zone));
-                    for (int i = 7; i < 10; ++i) c << csvCell(q.value(i).toString());
-                    for (int i = 0; i < 13; ++i) c << "";
-                    stream << c.join(',') << "\r\n";
+                    QStringList c = blankRow();
+                    for (int i = 0; i < 7; ++i) c[i] = q.value(i).toString();
+                    c[7] = displayTime(q.value(6).toLongLong(), zone);
+                    c[8] = q.value(7).toString();
+                    c[9] = q.value(8).toString();
+                    c[10] = q.value(9).toString();
+                    c[23] = q.value(10).toString();
+                    c[24] = q.value(11).toString();
+                    c[25] = q.value(12).toString();
+                    c[26] = q.value(13).toString();
+                    fillSessionTrace(c, q, 14);
+                    emitRow(c);
                 }
             } else { writeError = q.lastError().text(); }
         }
         if (writeError.isEmpty()) {
             q.prepare(QStringLiteral(
                 "SELECT 'RESULT', pr.session_id, su.alias, d.display_name, s.origin, s.input_mode, "
-                "pr.computed_at_utc_ms, pr.result_status, COALESCE(pr.heart_rate_bpm,''), "
-                "COALESCE(pr.quality_score,''), pr.quality_grade, pr.result_reason, "
-                "COALESCE(a.id,''), COALESCE(a.alert_kind,''), COALESCE(a.threshold_bpm,''), "
-                "COALESCE(a.rule_version,''), COALESCE(ack.acknowledged_by,''), "
-                "COALESCE(ack.acknowledged_at_utc_ms,''), COALESCE(ack.note,'') "
+                "pr.computed_at_utc_ms, pr.result_status, pr.heart_rate_bpm, pr.quality_score, "
+                "pr.quality_grade, pr.result_reason, a.id, a.alert_kind, a.threshold_bpm, a.rule_version, "
+                "ack.acknowledged_by, ack.acknowledged_at_utc_ms, ack.note, d.device_code, "
+                "rw_start.sampled_at_utc_ms, rw_end.sampled_at_utc_ms, rw_start.received_at_utc_ms, "
+                "rw_end.received_at_utc_ms, pr.computed_at_utc_ms, pr.window_start_sample_id, "
+                "pr.window_end_sample_id, rw_start.source_seq, rw_end.source_seq, pr.config_snapshot_id, "
+                "cs.version_no, pr.algorithm_version, s.firmware_version, s.protocol_version, s.status "
                 "FROM processed_results pr JOIN sessions s ON s.id=pr.session_id "
                 "JOIN subjects su ON su.id=s.subject_id JOIN devices d ON d.id=s.device_id "
+                "JOIN raw_samples rw_start ON rw_start.id=pr.window_start_sample_id "
+                "JOIN raw_samples rw_end ON rw_end.id=pr.window_end_sample_id "
+                "JOIN config_snapshots cs ON cs.id=pr.config_snapshot_id "
                 "LEFT JOIN alerts a ON a.result_id=pr.id LEFT JOIN alert_acks ack ON ack.alert_id=a.id "
                 "WHERE pr.computed_at_utc_ms>=? AND pr.computed_at_utc_ms<? AND s.origin=? "
                 "AND (?=0 OR s.subject_id=?) AND (?=0 OR s.device_id=?) AND (?=0 OR s.id=?) "
@@ -809,43 +983,64 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                              filter.sessionId, filter.sessionId}) q.addBindValue(v);
             if (q.exec()) {
                 while (q.next()) {
-                    QStringList c;
-                    c << csvCell(q.value(0).toString()) << csvCell(q.value(1).toString())
-                      << csvCell(q.value(2).toString()) << csvCell(q.value(3).toString())
-                      << csvCell(q.value(4).toString()) << csvCell(q.value(5).toString())
-                      << csvCell(q.value(6).toString()) << csvCell(displayTime(q.value(6).toLongLong(), zone));
-                    // Columns 9..16: raw/result compact fields.
-                    c << "" << "" << "" << csvCell(q.value(7).toString()) << csvCell(q.value(8).toString())
-                      << csvCell(q.value(9).toString()) << csvCell(q.value(10).toString())
-                      << csvCell(q.value(11).toString()) << csvCell(q.value(12).toString())
-                      << csvCell(q.value(13).toString()) << csvCell(q.value(14).toString())
-                      << csvCell(q.value(15).toString()) << csvCell(q.value(16).toString())
-                      << (q.value(17).isNull() ? QString() : csvCell(displayTime(q.value(17).toLongLong(), zone)))
-                      << csvCell(q.value(18).toString());
-                    stream << c.join(',') << "\r\n";
+                    QStringList c = blankRow();
+                    for (int i = 0; i < 7; ++i) c[i] = q.value(i).toString();
+                    c[7] = displayTime(q.value(6).toLongLong(), zone);
+                    c[11] = q.value(7).toString();
+                    for (int i = 12; i <= 20; ++i) c[i] = q.value(i - 4).toString();
+                    c[21] = q.value(17).isNull() ? QString() : displayTime(q.value(17).toLongLong(), zone);
+                    c[22] = q.value(18).toString();
+                    c[23] = q.value(19).toString();
+                    // For a result, the primary acquisition/receipt time is the
+                    // window's last raw sample; full window bounds follow below.
+                    c[24] = q.value(21).toString();
+                    c[25] = q.value(23).toString();
+                    c[26] = q.value(24).toString();
+                    c[27] = q.value(25).toString();
+                    c[28] = q.value(26).toString();
+                    c[29] = q.value(27).toString();
+                    c[30] = q.value(28).toString();
+                    c[31] = q.value(20).toString();
+                    c[32] = q.value(21).toString();
+                    c[33] = q.value(29).toString();
+                    c[34] = q.value(30).toString();
+                    c[35] = q.value(31).toString();
+                    c[36] = q.value(32).toString();
+                    c[37] = q.value(33).toString();
+                    c[38] = q.value(34).toString();
+                    emitRow(c);
                 }
             } else { writeError = q.lastError().text(); }
         }
         if (writeError.isEmpty()) {
             q.prepare(QStringLiteral(
-                "SELECT g.id,g.session_id,su.alias,d.display_name,s.origin,s.input_mode,g.started_at_utc_ms,"
-                "g.missing_from_seq,g.missing_to_seq,g.kind FROM acquisition_gaps g "
+                "SELECT 'GAP', g.session_id, su.alias, d.display_name, s.origin, s.input_mode, "
+                "g.started_at_utc_ms, g.missing_from_seq, g.missing_to_seq, g.ended_at_utc_ms, "
+                "g.after_sample_id, g.kind, g.detail, d.device_code, s.config_snapshot_id, cs.version_no, "
+                "s.algorithm_version, s.firmware_version, s.protocol_version, s.status FROM acquisition_gaps g "
                 "JOIN sessions s ON s.id=g.session_id JOIN subjects su ON su.id=s.subject_id "
-                "JOIN devices d ON d.id=s.device_id WHERE g.started_at_utc_ms>=? AND g.started_at_utc_ms<? "
+                "JOIN devices d ON d.id=s.device_id JOIN config_snapshots cs ON cs.id=s.config_snapshot_id "
+                "WHERE g.started_at_utc_ms>=? AND g.started_at_utc_ms<? "
                 "AND s.origin=? AND (?=0 OR s.subject_id=?) AND (?=0 OR s.device_id=?) AND (?=0 OR s.id=?) ORDER BY g.id"));
             q.addBindValue(filter.fromUtcMs); q.addBindValue(filter.toUtcMs); q.addBindValue(filter.origin);
             for (qint64 v : {filter.subjectId, filter.subjectId, filter.deviceId, filter.deviceId,
                              filter.sessionId, filter.sessionId}) q.addBindValue(v);
             if (q.exec()) {
                 while (q.next()) {
-                    QStringList c;
-                    for (int i = 0; i < 7; ++i) c << csvCell(q.value(i).toString());
-                    c << csvCell(displayTime(q.value(6).toLongLong(), zone));
-                    // Gap rows reuse the raw sequence columns for the missing range.
-                    c << csvCell(q.value(7).toString()) << csvCell(q.value(8).toString())
-                      << csvCell(q.value(9).toString());
-                    for (int i = 0; i < 12; ++i) c << "";
-                    stream << c.join(',') << "\r\n";
+                    QStringList c = blankRow();
+                    for (int i = 0; i < 7; ++i) c[i] = q.value(i).toString();
+                    c[7] = displayTime(q.value(6).toLongLong(), zone);
+                    // Keep the old missing-sequence columns for compatibility;
+                    // the record type itself is now the literal GAP, never its database id.
+                    c[8] = q.value(7).toString();
+                    c[9] = q.value(8).toString();
+                    c[23] = q.value(13).toString();
+                    c[39] = q.value(9).toString();
+                    c[40] = q.value(10).toString();
+                    c[41] = q.value(11).toString();
+                    c[42] = q.value(12).toString();
+                    fillSessionTrace(c, q, 14);
+                    emitRow(c);
                 }
             } else { writeError = q.lastError().text(); }
         }

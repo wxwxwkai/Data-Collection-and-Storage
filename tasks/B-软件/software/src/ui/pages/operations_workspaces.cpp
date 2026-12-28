@@ -510,6 +510,7 @@ struct HistoryWorkspace::Impl {
     QLabel *metricAvg = nullptr;
     QLabel *metricRange = nullptr;
     QLabel *metricQuality = nullptr;
+    QLabel *gaps = nullptr;
     QLabel *message = nullptr;
     QLabel *condition = nullptr;
     TrendPlot *plot = nullptr;
@@ -554,6 +555,7 @@ struct HistoryWorkspace::Impl {
             metricQuality->setText(QStringLiteral("--"));
             plot->setData({}, filter.bucketMs);
             details->setRowCount(0);
+            gaps->setText(QStringLiteral("采集缺口：查询失败，暂时无法读取。"));
             return;
         }
         metricCount->setText(QStringLiteral("%1 有效 / %2 总结果").arg(result.validCount).arg(result.totalCount));
@@ -578,7 +580,34 @@ struct HistoryWorkspace::Impl {
         QString originText = filter.origin == QStringLiteral("SIMULATED") ? QStringLiteral("模拟数据 SIMULATED") : QStringLiteral("真实数据 REAL");
         condition->setText(QStringLiteral("查询口径：本地时间 %1 至 %2 · %3 · 分桶 %4 秒 · UTC 毫秒闭开区间 [%5, %6) · 仅统计已落库处理结果")
                                .arg(from->dateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")), to->dateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")),
-                                    originText).arg(filter.bucketMs / 1000).arg(filter.fromUtcMs).arg(filter.toUtcMs));
+                                     originText).arg(filter.bucketMs / 1000).arg(filter.fromUtcMs).arg(filter.toUtcMs));
+        if (result.gaps.isEmpty()) {
+            gaps->setText(QStringLiteral("采集缺口：所选范围内没有已持久化的缺口记录。"));
+        } else {
+            QStringList parts;
+            const int shown = qMin(result.gaps.size(), 4);
+            for (int i = 0; i < shown; ++i) {
+                const auto &gap = result.gaps.at(i);
+                const QString end = gap.endedAtUtcMs ? localTime(*gap.endedAtUtcMs)
+                                                     : QStringLiteral("未闭合");
+                const QString missing = gap.missingFromSeq
+                    ? (gap.missingToSeq ? QStringLiteral("%1–%2").arg(*gap.missingFromSeq).arg(*gap.missingToSeq)
+                                        : QString::number(*gap.missingFromSeq))
+                    : QStringLiteral("未提供");
+                const QString after = gap.afterSampleId
+                    ? QStringLiteral("#%1").arg(*gap.afterSampleId) : QStringLiteral("未提供");
+                parts << QStringLiteral("#%1 %2 · %3 → %4 · 缺序号 %5 · 关联前样本 %6 · %7")
+                             .arg(gap.gapId).arg(gap.kind, localTime(gap.startedAtUtcMs), end, missing, after,
+                                                  gap.detail.trimmed().isEmpty() ? QStringLiteral("无补充说明")
+                                                                                 : gap.detail.trimmed());
+            }
+            QString text = QStringLiteral("采集缺口 %1 条（已持久化于 acquisition_gaps）：%2")
+                               .arg(result.gaps.size()).arg(parts.join(QStringLiteral("；")));
+            if (shown < result.gaps.size()) {
+                text += QStringLiteral("；其余 %1 条请查看 CSV 或缩小查询范围。").arg(result.gaps.size() - shown);
+            }
+            gaps->setText(text);
+        }
         message->setText(result.totalCount == 0
                              ? QStringLiteral("所选范围没有处理结果。缺失或无效心率不计入均值，也不补 0；需要有效窗口与结果落库后才能形成趋势。")
                              : QStringLiteral("已从 SQLite 已落库结果查询 · 分桶数 %1 · 当前显示最近 %2/%3 条明细 · 有效 %4 / 重算复核 %5")
@@ -674,6 +703,11 @@ HistoryWorkspace::HistoryWorkspace(services::HistoryService &history,
     addMetric(QStringLiteral("有效心率最小–最大"), &m_impl->metricRange);
     addMetric(QStringLiteral("平均质量分与等级计数"), &m_impl->metricQuality);
     contentLayout()->addLayout(metrics);
+
+    m_impl->gaps = makeLabel(QStringLiteral("采集缺口：尚未查询。"), QStringLiteral("muted"), this);
+    m_impl->gaps->setObjectName(QStringLiteral("historyGapsMessage"));
+    m_impl->gaps->setWordWrap(true);
+    contentLayout()->addWidget(m_impl->gaps);
 
     auto *content = new QVBoxLayout;
     content->setSpacing(12);
