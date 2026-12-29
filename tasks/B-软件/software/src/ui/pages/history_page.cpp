@@ -20,7 +20,7 @@ HistoryPage::HistoryPage(QWidget *parent)
     : PreviewPage(QStringLiteral("page_history"), parent)
 {
     auto *header = new PageHeader(
-        QStringLiteral("历史趋势分析"),
+        QStringLiteral("历史数据分析"),
         QStringLiteral("按时间回看每一次有效监测，理解脉搏变化"),
         this);
     auto *queryButton = makeButton(QStringLiteral("查询数据"), QStringLiteral("primary"),
@@ -49,9 +49,7 @@ HistoryPage::HistoryPage(QWidget *parent)
     segmentLayout->setContentsMargins(3, 3, 3, 3);
     segmentLayout->setSpacing(1);
     const QStringList originNames = {
-        QStringLiteral("全部来源"),
-        QStringLiteral("模拟"),
-        QStringLiteral("真实设备")
+        QStringLiteral("实板记录")
     };
     for (int i = 0; i < originNames.size(); ++i) {
         auto *segment = makeButton(originNames.at(i), QStringLiteral("segment"), QString(), segments);
@@ -105,7 +103,7 @@ HistoryPage::HistoryPage(QWidget *parent)
     chartTitles->setSpacing(4);
     chartTitles->addWidget(makeLabel(QStringLiteral("心率趋势"), QStringLiteral("cardTitle"),
                                      chartCard));
-    chartTitles->addWidget(makeLabel(QStringLiteral("按时间聚合的心率变化 · 仅展示有效记录"),
+    chartTitles->addWidget(makeLabel(QStringLiteral("按时间查看有效心率的变化"),
                                      QStringLiteral("muted"), chartCard));
     chartTop->addLayout(chartTitles);
     chartTop->addStretch();
@@ -123,7 +121,7 @@ HistoryPage::HistoryPage(QWidget *parent)
     chartFooter->addWidget(makeLabel(QStringLiteral("趋势、阈值参考与统计会随有效记录逐步生成"),
                                      QStringLiteral("muted"), chartCard));
     chartFooter->addStretch();
-    chartFooter->addWidget(makeLabel(QStringLiteral("教学观察 · 非诊断"),
+    chartFooter->addWidget(makeLabel(QStringLiteral("心率趋势"),
                                      QStringLiteral("muted"), chartCard));
     chartLayout->addLayout(chartFooter);
     columns->addWidget(chartCard, 7);
@@ -164,7 +162,7 @@ HistoryPage::HistoryPage(QWidget *parent)
     insightNoteLayout->setSpacing(7);
     insightNoteLayout->addWidget(new IconLabel(QStringLiteral("shield"),
                                                QColor(QStringLiteral("#5A76D6")), 17, insightNote));
-    auto *noteText = makeLabel(QStringLiteral("只呈现有效记录，结论仅用于教学观察。"),
+    auto *noteText = makeLabel(QStringLiteral("平均心率按有效记录计算。"),
                                QStringLiteral("bodyDark"), insightNote);
     noteText->setWordWrap(true);
     insightNoteLayout->addWidget(noteText, 1);

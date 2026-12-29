@@ -35,6 +35,9 @@ const QStringList &expectedTables()
         QStringLiteral("alert_acks"),
         QStringLiteral("calibration_records"),
         QStringLiteral("export_records"),
+        QStringLiteral("board_measurements"),
+        QStringLiteral("board_events"),
+        QStringLiteral("subject_notes"),
         QStringLiteral("app_users")
     };
     return tables;

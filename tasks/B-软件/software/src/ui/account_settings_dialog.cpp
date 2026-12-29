@@ -129,7 +129,7 @@ AccountSettingsDialog::AccountSettingsDialog(services::AuthService &auth,
     profileLayout->addStretch(1);
 
     auto *securityHint = makeText(
-        QStringLiteral("资料仅保存在这台设备。\n修改立即生效，不会上传云端。"),
+        QStringLiteral("资料保存在本机。\n保存后立即生效。"),
         "settingsSecurityHint", profilePane);
     securityHint->setAlignment(Qt::AlignCenter);
     profileLayout->addWidget(securityHint);
@@ -202,7 +202,7 @@ QWidget *AccountSettingsDialog::createNicknamePage()
     layout->setContentsMargins(0, 14, 0, 0);
     layout->setSpacing(0);
     layout->addWidget(makeText(
-        QStringLiteral("昵称显示在工作台左下角，帮助确认当前登录身份。\n修改仅影响显示名称，不会改变登录 ID 或角色。"),
+        QStringLiteral("昵称显示在工作台左下角。\n修改后，登录 ID 和角色保持原样。"),
         "settingsHint", page));
     layout->addSpacing(24);
 
@@ -298,7 +298,7 @@ QWidget *AccountSettingsDialog::createPhonePage()
     layout->setContentsMargins(0, 14, 0, 0);
     layout->setSpacing(0);
     layout->addWidget(makeText(
-        QStringLiteral("绑定一个手机号作为本机联系信息，可用于区分账号资料。\n此处不发送短信验证码，手机号也不能代替 ID 和密码登录。"),
+        QStringLiteral("手机号作为本机联系信息保存。\n登录时请使用账号 ID 和密码。"),
         "settingsHint", page));
     layout->addSpacing(22);
 
@@ -316,7 +316,7 @@ QWidget *AccountSettingsDialog::createPhonePage()
     layout->addWidget(statusCard);
     layout->addSpacing(9);
 
-    m_phoneHint = makeText(QStringLiteral("仅保存在此设备，不会上传到通讯录或云端。"),
+    m_phoneHint = makeText(QStringLiteral("手机号保存在本机账号资料中。"),
                            "settingsFieldTip", page);
     layout->addWidget(m_phoneHint);
     layout->addSpacing(20);

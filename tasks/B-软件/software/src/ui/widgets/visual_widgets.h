@@ -35,8 +35,8 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 };
 
-// Empty waveform surface: soft grid + a faint illustrative trace. The widget
-// itself paints the honesty label "示意图形 · 非实测波形".
+// 空白波形区显示网格、浅色示例曲线和波形示意标识。
+
 class WaveformPreview final : public QWidget {
 public:
     explicit WaveformPreview(QWidget *parent = nullptr);

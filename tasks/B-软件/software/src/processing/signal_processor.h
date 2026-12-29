@@ -14,7 +14,7 @@ namespace pulselab::processing {
 // Version of the pure C++ processing contract and reference algorithms. A
 // persisted result carries this exact string; changing thresholds or formulas
 // requires a new version instead of silently reinterpreting old results.
-inline constexpr char kLiveAlgorithmVersion[] = "PulseLab.PPG.Live/1.1.0";
+inline constexpr char kLiveAlgorithmVersion[] = "PulseLab.PPG.Live/1.2.0";
 inline constexpr char kSignalAlgorithmVersion[] = "PulseLab.PPG.Reference/1.0.0";
 
 // Plain ADC sample for the processing layer. The UI/service adapter copies
@@ -116,6 +116,7 @@ struct RawWindowRef {
 
 struct ProcessingResult {
     bool resetWindow = false;
+    int transientMs = 0;
     quint64 resultIndex = 0;
     qint64 sourceSeq = 0;
     qint64 sampledAtUtcMs = 0;
@@ -170,6 +171,7 @@ private:
     struct FilteredSample {
         AdcSample input;
         double filtered = 0.0;
+        bool artifact = false;
     };
 
     SignalProcessor(const ProcessingContext &context, int filterSamples, int windowSamples);
@@ -194,6 +196,9 @@ private:
     ProcessingContext m_context;
     int m_filterSamples = 1;
     int m_windowSamples = 0;
+    bool m_liveReady = false;
+    int m_consecutiveBad = 0;
+    int m_artifactTail = 0;
     std::deque<AdcSample> m_filterHistory;
     std::deque<FilteredSample> m_analysisHistory;
     AdcSample m_previous;

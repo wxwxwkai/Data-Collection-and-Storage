@@ -67,10 +67,6 @@ qt_add_library(pulselab_datasource STATIC
     src/datasource/esp32_source.cpp
     src/datasource/esp32_port.cpp
     src/datasource/esp32_source.h
-    src/datasource/simulated_data_source.h
-    src/datasource/simulated_data_source.cpp
-    src/datasource/replay_source.h
-    src/datasource/replay_source.cpp
 )
 target_link_libraries(pulselab_datasource PUBLIC pulselab_domain Qt6::Core)
 
@@ -176,6 +172,14 @@ set_target_properties(pulselab_db PROPERTIES OUTPUT_NAME "pulselab_db")
 
 include(CTest)
 if(BUILD_TESTING)
+    # 合成和回放数据源只供离线测试与算法对照工具使用。
+    qt_add_library(pulselab_test_sources STATIC
+        src/datasource/simulated_data_source.h
+        src/datasource/simulated_data_source.cpp
+        src/datasource/replay_source.h
+        src/datasource/replay_source.cpp
+    )
+    target_link_libraries(pulselab_test_sources PUBLIC pulselab_datasource)
     qt_add_executable(tst_monitor_controls tests/tst_monitor_controls.cpp "${PULSELAB_RESOURCES}")
     target_link_libraries(tst_monitor_controls PRIVATE pulselab_ui pulselab_services Qt6::Test Qt6::Widgets)
     add_test(NAME pulse_controls COMMAND tst_monitor_controls)
@@ -230,6 +234,7 @@ if(BUILD_TESTING)
         "${PULSELAB_RESOURCES}"
     )
     target_link_libraries(tst_acquisition PRIVATE
+        pulselab_test_sources
         pulselab_ui pulselab_services pulselab_storage Qt6::Test Qt6::Widgets Qt6::Sql
     )
     target_include_directories(tst_acquisition PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
@@ -244,7 +249,7 @@ if(BUILD_TESTING)
         tests/tst_processing.h
     )
     target_link_libraries(tst_processing PRIVATE
-        pulselab_processing pulselab_datasource Qt6::Test Qt6::Core
+        pulselab_processing pulselab_test_sources Qt6::Test Qt6::Core
     )
     target_include_directories(tst_processing PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
     add_test(NAME pulse_processing COMMAND tst_processing)
@@ -282,6 +287,6 @@ if(BUILD_TESTING)
         tools/signal_reference.cpp
     )
     target_link_libraries(pulselab_signal_reference PRIVATE
-        pulselab_processing pulselab_datasource Qt6::Core
+        pulselab_processing pulselab_test_sources Qt6::Core
     )
 endif()

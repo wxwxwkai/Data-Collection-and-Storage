@@ -139,7 +139,7 @@ void AuthTest::migrationAddsLocalAccountsTable()
     StorageError error;
     const std::unique_ptr<Database> database = openDatabase(temp, &error);
     QVERIFY2(database != nullptr, qPrintable(describe(error)));
-    QCOMPARE(database->schemaVersion(&error), 4);
+    QCOMPARE(database->schemaVersion(&error), 5);
     QVERIFY2(!error.isError(), qPrintable(describe(error)));
 
     QSqlQuery columns(database->connection());
@@ -183,7 +183,7 @@ void AuthTest::migrationAddsLocalAccountsTable()
     QVERIFY2(legacyLocations.prepare(&legacyError), qPrintable(describe(legacyError)));
     const QList<pulselab::storage::MigrationInfo> catalog = pulselab::storage::migrationCatalog(&legacyError);
     QVERIFY2(!legacyError.isError(), qPrintable(describe(legacyError)));
-    QCOMPARE(catalog.size(), 4);
+    QCOMPARE(catalog.size(), 5);
     QCOMPARE(catalog.at(0).version, 1);
     const QString legacyConnection =
         QStringLiteral("auth-v1-upgrade-%1").arg(QUuid::createUuid().toString(QUuid::Id128).left(12));
@@ -223,7 +223,7 @@ void AuthTest::migrationAddsLocalAccountsTable()
 
     const std::unique_ptr<Database> upgraded = Database::open(legacyLocations, &legacyError);
     QVERIFY2(upgraded != nullptr, qPrintable(describe(legacyError)));
-    QCOMPARE(upgraded->schemaVersion(&legacyError), 4);
+    QCOMPARE(upgraded->schemaVersion(&legacyError), 5);
     QVERIFY2(!legacyError.isError(), qPrintable(describe(legacyError)));
     QSqlQuery afterUpgrade(upgraded->connection());
     QVERIFY(afterUpgrade.exec(QStringLiteral("SELECT alias FROM subjects")));
@@ -248,6 +248,9 @@ void AuthTest::migrationAddsLocalAccountsTable()
     QCOMPARE(afterUpgrade.value(0).toInt(), 4);
     QCOMPARE(afterUpgrade.value(1).toString(), catalog.at(3).name);
     QCOMPARE(afterUpgrade.value(2).toString(), catalog.at(3).checksum);
+    QVERIFY(afterUpgrade.next());
+    QCOMPARE(afterUpgrade.value(0).toInt(),5);
+    QCOMPARE(afterUpgrade.value(2).toString(),catalog.at(4).checksum);
     QVERIFY(!afterUpgrade.next());
     QVERIFY(afterUpgrade.exec(QStringLiteral("SELECT COUNT(*) FROM app_users")));
     QVERIFY(afterUpgrade.next());
@@ -589,7 +592,7 @@ void AuthTest::profileMigrationBackfillsNicknameFromLoginId()
     const QList<pulselab::storage::MigrationInfo> catalog =
         pulselab::storage::migrationCatalog(&error);
     QVERIFY2(!error.isError(), qPrintable(describe(error)));
-    QCOMPARE(catalog.size(), 4);
+    QCOMPARE(catalog.size(), 5);
     const QString legacyId = QStringLiteral("legacy_") + QString(25, QLatin1Char('a'));
     QCOMPARE(legacyId.size(), 32);
     const QByteArray oldSalt(16, '\x11');
@@ -644,7 +647,7 @@ void AuthTest::profileMigrationBackfillsNicknameFromLoginId()
 
     const std::unique_ptr<Database> upgraded = Database::open(locations, &error);
     QVERIFY2(upgraded != nullptr, qPrintable(describe(error)));
-    QCOMPARE(upgraded->schemaVersion(&error), 4);
+    QCOMPARE(upgraded->schemaVersion(&error), 5);
     QVERIFY2(!error.isError(), qPrintable(describe(error)));
     AccountRepository accounts(*upgraded);
     const auto account = accounts.accountByLoginId(legacyId);

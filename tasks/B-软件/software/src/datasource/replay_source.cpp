@@ -91,7 +91,7 @@ std::unique_ptr<ReplaySource> ReplaySource::fromJson(const QByteArray &json, QSt
     }
     if (root.value(QStringLiteral("origin")).toString() != QStringLiteral("SIMULATED")
         || root.value(QStringLiteral("synthetic")).toBool(false) != true) {
-        return failed(QStringLiteral("步骤05仅支持 origin=SIMULATED 且 synthetic=true 的合成回放。"),
+        return failed(QStringLiteral("请选择标有 origin=SIMULATED 且 synthetic=true 的模拟回放文件。"),
                       error);
     }
     const QJsonValue rateValue = root.value(QStringLiteral("sampling_rate_hz"));

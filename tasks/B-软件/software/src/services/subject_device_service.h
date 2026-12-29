@@ -35,10 +35,20 @@ struct DirectoryResult {
  * can keep the form open and explain how to correct the input. Only simulated
  * devices are authored here; real-device connection is a separate concern.
  */
+struct SubjectProfile {
+    int age=0;
+    QString gender,note;
+    int measurements=0;
+    qint64 lastTime=0;
+};
+
 class SubjectDeviceService final {
 public:
     explicit SubjectDeviceService(storage::Database &database);
 
+    std::optional<SubjectProfile> profile(qint64 subjectId) const;
+    bool saveProfile(qint64 subjectId,const SubjectProfile &value);
+    QString lastConnection(qint64 deviceId) const;
     DirectoryResult createSubject(const QString &rawAlias,
                                   qint64 nowUtcMs);
     DirectoryResult renameSubject(qint64 subjectId, const QString &rawAlias,
@@ -58,6 +68,7 @@ public:
     QVector<storage::Device> devices(QString *errorMessage = nullptr) const;
 
 private:
+    storage::Database &m_database;
     storage::StorageRepository m_repository;
 };
 

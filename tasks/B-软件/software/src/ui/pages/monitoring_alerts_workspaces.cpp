@@ -1,4 +1,5 @@
 #include "ui/pages/workspaces.h"
+#include "ui/pages/connection_page.h"
 
 #include "services/acquisition_service.h"
 #include "services/monitoring_analytics.h"
@@ -10,7 +11,6 @@
 
 #include <QComboBox>
 #include <QShowEvent>
-#include <QCheckBox>
 #include <QDateTime>
 #include <QFormLayout>
 #include <QFrame>
@@ -178,34 +178,26 @@ struct MonitoringWorkspace::Impl {
     services::AlertService *alerts = nullptr;
     services::SubjectDeviceService *directory = nullptr;
     QVector<storage::Subject> subjects;
-    QVector<storage::Device> devices;
     QComboBox *port = nullptr;
     QSpinBox *duration = nullptr;
-    QCheckBox *consent = nullptr;
     QComboBox *mode = nullptr;
     QLabel *modeHint = nullptr;
-    bool previewMode() const { return real() && mode->currentData()=="PREVIEW"; }
+    QPushButton *recordNow=nullptr;
+    bool previewMode() const { return mode->currentData()=="PREVIEW"; }
     QFormLayout *form = nullptr;
     QComboBox *subjectCombo = nullptr;
-    bool real() const { return deviceCombo->currentData().toLongLong()==-2; }
     void showSource() {
-        const bool hw=real();
-        form->setRowVisible(port,hw);
-        form->setRowVisible(scenarioCombo,!hw);
-        form->setRowVisible(seedSpin,!hw);
-        form->setRowVisible(mode,hw);
+        form->setRowVisible(port,true);
+        form->setRowVisible(mode,true);
         form->setRowVisible(duration,!previewMode());
         form->setRowVisible(subjectCombo,!previewMode());
-        consent->setVisible(hw && !previewMode());
         ruleLabel->setVisible(!previewMode());
-        if (!monitoring->monitoringActive()) {
+        if (!monitoring->monitoringActive() || monitoring->snapshot().state=="PREVIEW") {
             messageLabel->setProperty("validation",QString());
             refreshControls(monitoring->snapshot().state);
         }
     }
     QComboBox *deviceCombo = nullptr;
-    QComboBox *scenarioCombo = nullptr;
-    QSpinBox *seedSpin = nullptr;
     QPushButton *startButton = nullptr;
     QPushButton *pauseButton = nullptr;
     QPushButton *stopButton = nullptr;
@@ -223,6 +215,7 @@ struct MonitoringWorkspace::Impl {
     QLabel *messageLabel = nullptr;
     QLabel *configLabel = nullptr;
     QLabel *ruleLabel = nullptr;
+    QWidget *completedActions=nullptr;
     QLabel *countersLabel = nullptr;
     MonitorWave *wave = nullptr;
     QTimer *timer = nullptr;
@@ -235,16 +228,11 @@ struct MonitoringWorkspace::Impl {
         const qint64 oldSubject = subjectCombo->currentData().toLongLong();
         const qint64 oldDevice = deviceCombo->currentData().toLongLong();
         subjects.clear();
-        devices.clear();
         for (const storage::Subject &subject : directory->subjects())
             if (subject.isActive) subjects.append(subject);
-        for (const storage::Device &device : directory->devices())
-            if (device.isActive && device.origin == QStringLiteral("SIMULATED")) devices.append(device);
         subjectCombo->clear();
         for (const storage::Subject &subject : subjects) subjectCombo->addItem(subject.alias, subject.id);
-        deviceCombo->clear();
-        for (const storage::Device &device : devices) deviceCombo->addItem(device.displayName, device.id);
-        deviceCombo->addItem("实板 · PLS00001",-2);
+
         const int si = subjectCombo->findData(oldSubject);
         subjectCombo->setCurrentIndex(si >= 0 ? si : (subjectCombo->count() ? 0 : -1));
         const int di = deviceCombo->findData(oldDevice);
@@ -273,8 +261,8 @@ struct MonitoringWorkspace::Impl {
         }
         QString ruleError;
         const auto rule = alerts->latestRule(&ruleError);
-        if (!rule) ruleLabel->setText(QStringLiteral("暂无已保存告警规则；心率与结果仍会保存，但不会触发告警。"));
-        else if (!rule->enabled) ruleLabel->setText(QStringLiteral("告警规则 v%1 已停用，本次不触发告警。").arg(rule->versionNo));
+        if (!rule) ruleLabel->setText(QStringLiteral("尚未配置告警规则。保存并启用规则后即可接收告警。"));
+        else if (!rule->enabled) ruleLabel->setText(QStringLiteral("告警规则 v%1 已停用。").arg(rule->versionNo));
         else ruleLabel->setText(QStringLiteral("告警规则 v%1 · 低 %2 / 高 %3 bpm · 需持续 %4 s · 冷却 %5 s")
                                     .arg(rule->versionNo).arg(rule->lowerBpm, 0, 'f', 0).arg(rule->upperBpm, 0, 'f', 0)
                                     .arg(rule->minDurationMs / 1000.0, 0, 'f', 1).arg(rule->cooldownMs / 1000));
@@ -288,40 +276,35 @@ struct MonitoringWorkspace::Impl {
         const bool active=state=="RUNNING" || state=="PREVIEW" || paused;
         const bool busy=active || checking || state=="STARTING" || monitoring->monitoringActive() || monitoring->isRunning();
         const bool preview=previewMode();
-        const bool authorized=!real() || preview || consent->isChecked();
-        startButton->setEnabled(review || (!busy && authorized));
+        const bool preparing=state=="PREVIEW";
+        startButton->setEnabled(review || !busy || (preparing && !preview));
         startButton->setText(review?"确认并采集":checking?"校准中…":state=="STARTING"?"连接中…":
-                             preview?"开始预览":real()?"开始校准":"开始监测");
-        startButton->setToolTip(!authorized?"请先勾选下方教学授权确认":
-                                preview?"连接设备，实时计算脉率，不写入测量数据":"检查波形后开始正式测量");
+                             preview?"开始预览":"开始校准");
+        startButton->setToolTip(preview?"连接设备，实时查看波形与脉率":"检查波形后开始正式测量");
         port->setEnabled(!busy);
-        mode->setEnabled(!busy);
-        consent->setEnabled(!busy);
-        duration->setEnabled(!busy);
+        recordNow->setVisible(preparing && preview);
+        mode->setEnabled(!busy || preparing);
+        duration->setEnabled(!busy || preparing);
         pauseButton->setEnabled(active);
         pauseButton->setText(paused?"继续采集":"暂停采集");
         pauseButton->setToolTip(active?"暂停时停止产生新样本，继续时重新预热":"开始预览或正式采集后可暂停");
         stopButton->setEnabled(busy);
-        stopButton->setText(checking?"取消校准":preview?"结束预览":"结束监测");
-        modeHint->setText(!real()?"模拟数据写入本机教学库，不访问实板。":
-            review?"请核对波形。确认后开始计时并保存，取消则不创建测量会话。":
-            checking?"正在检查波形，检查段不写入正式会话。":
-            preview?"只看波形与脉率，不保存测量数据。需要保存请先结束预览，切换为正式测量。":
-            !authorized?"请先勾选上方确认项，再点击「开始校准」。":
+        stopButton->setText(checking?"取消校准":state.startsWith("PREVIEW")?"结束预览":"结束监测");
+        modeHint->setText(
+            review?"请核对波形，点击「确认并采集」开始计时并保存数据。":
+            checking?"正在检查波形，请保持手指稳定。":
+            preview?"预览时可随时准备记录，校准后开始保存。":
             "校准完成后点击「确认并采集」。测量结果保存在本机。");
         const bool editable=!busy;
-        subjectCombo->setEnabled(editable);
+        subjectCombo->setEnabled(editable || preparing);
         deviceCombo->setEnabled(editable);
-        scenarioCombo->setEnabled(editable);
-        seedSpin->setEnabled(editable);
     }
 
     void poll()
     {
         const services::MonitorSnapshot snap = monitoring->snapshot();
         if (snap.state != previousState) {
-            if(snap.state=="STOPPED" || snap.state=="COMPLETED" || snap.state=="ERROR")
-                consent->setChecked(false);
+            completedActions->setVisible(snap.sessionId>0 && !snap.summary.isEmpty());
             previousState = snap.state;
             refreshControls(snap.state);
             refreshConfigHint();
@@ -342,7 +325,7 @@ struct MonitoringWorkspace::Impl {
         const bool valid=ready && snap.heartRateBpm.has_value();
         const bool rejected=running && !missing && !snap.resetReason.isEmpty();
         const QString label=snap.state=="PAUSED" || snap.state=="PREVIEW_PAUSED"?"已暂停":missing?"已断流":rejected?(snap.resetReason.size()<=6?snap.resetReason:"信号异常"):snap.state=="REVIEW"?"待确认":checking?"检查中":!running?"待测":!ready?"预热中":
-            valid?(snap.qualityGrade=="GOOD"?"良好":"可用"):"信号不足";
+            valid?(snap.qualityGrade=="GOOD"?"良好":"可用"):"信号波动";
         qualityLabel->setText(label+(ready && snap.qualityScore?QStringLiteral("  %1 分").arg(*snap.qualityScore,0,'f',0):QString()));
         qualityLabel->setStyleSheet(QStringLiteral("font-size:18px;font-weight:600;color:%1;")
             .arg(valid?"#067866":missing||rejected||(ready&&!valid)?"#AE521B":"#285579"));
@@ -352,14 +335,14 @@ struct MonitoringWorkspace::Impl {
         windowLabel->setText(QStringLiteral("%1   %2 / %3 秒     ·     %4 / %5 点")
             .arg(ready?"分析窗":rejected && !count?"已重置":"预热").arg(double(count)/hz,0,'f',1).arg(double(total)/hz,0,'f',1).arg(count).arg(total));
         if(checking)windowLabel->setText(QStringLiteral("校准检查    %1 / %2 点    ·    %3")
-            .arg(count).arg(total).arg(snap.state=="REVIEW"?"等待确认":"校准数据不计入测量"));
+            .arg(count).arg(total).arg(snap.state=="REVIEW"?"等待确认":"确认波形后开始测量"));
         progress->setRange(0,total);progress->setValue(count);
         detailLabel->setText(QStringLiteral("幅度（峰峰值）    %2 ADC\n原码范围    %1\n检测主峰    %3     ·     采样缺口    %4 处")
             .arg(snap.adcMin<0?"—":QStringLiteral("%1 – %2").arg(snap.adcMin).arg(snap.adcMax))
             .arg(snap.adcMin<0?"—":QString::number(snap.adcMax-snap.adcMin))
             .arg(ready?QString::number(snap.detectedBeats):"—").arg(snap.gapsDetected));
-        countersLabel->setText(previewing?QStringLiteral("实时预览    ·    已接收 %1 点    ·    不保存测量数据").arg(snap.samplesReceived):
-            snap.sessionId<0?QStringLiteral("信号质量分反映波形可用性，不能用于判断医学准确率。"):
+        countersLabel->setText(previewing?QStringLiteral("实时预览    ·    已接收 %1 点").arg(snap.samplesReceived):
+            snap.sessionId<0?QStringLiteral("信号质量分反映当前波形的可用性。"):
             QStringLiteral("会话 #%1    ·    原始 %2    ·    滤波 %3    ·    结果 %4    ·    告警 %5")
             .arg(snap.sessionId).arg(snap.rawPersisted).arg(snap.filteredPersisted).arg(snap.resultsPersisted).arg(snap.alertsTriggered));
         QString status = snap.summary.isEmpty()?snap.message:snap.summary;
@@ -373,11 +356,14 @@ struct MonitoringWorkspace::Impl {
         }
         if(snap.state=="PREVIEW" && !missing)status=!ready?"正在积累连续样本，请保持手指静止。":snap.qualityMessage;
         if(snap.state=="PAUSED" || snap.state=="PREVIEW_PAUSED")status=snap.message;
-        if(rejected)status=snap.resetReason+(count?" · 已重置，正在重新预热":" · 已重置，等待稳定信号");
+        if(rejected){
+            const auto hint=snap.resetReason+(count?" · 正在重新预热":" · 等待稳定信号");
+            status=snap.state=="RUNNING" && snap.durationSeconds>0?QString("剩余 %1 秒 · ").arg(qMax<qint64>(0,snap.durationSeconds-snap.elapsedMs/1000))+hint:hint;
+        }
         if (!snap.alertNotice.isEmpty()) status += QStringLiteral(" · ") + snap.alertNotice;
         if(!messageLabel->property("validation").toString().isEmpty())status=messageLabel->property("validation").toString();
-        messageLabel->setText(status.isEmpty() ? QStringLiteral("选择来源与测量时长，实板测量前请确认接线并保持手指静止。") : status);
-        wave->setPoints(snap.recentPoints,snap.state=="IDLE"?(real()?"REAL":"SIMULATED"):snap.origin,checking);
+        messageLabel->setText(status.isEmpty() ? QStringLiteral("请选择串口，确认接线并保持手指静止。") : status);
+        wave->setPoints(snap.recentPoints,"ESP32",checking);
     }
 };
 
@@ -405,6 +391,8 @@ MonitoringWorkspace::MonitoringWorkspace(services::MonitoringService &monitoring
     m_impl->pauseButton->setObjectName(QStringLiteral("monitoringPauseButton"));
     m_impl->stopButton = makeButton(QStringLiteral("结束监测"), QStringLiteral("ghost"), QStringLiteral("stop"), this);
     m_impl->stopButton->setObjectName(QStringLiteral("monitoringStopButton"));
+    m_impl->stopButton->setMinimumWidth(112);
+    m_impl->startButton->setMinimumWidth(130);
     header->addAction(m_impl->startButton);
     header->addAction(m_impl->pauseButton);
     header->addAction(m_impl->stopButton);
@@ -453,7 +441,7 @@ MonitoringWorkspace::MonitoringWorkspace(services::MonitoringService &monitoring
     m_impl->progress->setFixedHeight(7);
     m_impl->progress->setStyleSheet("QProgressBar{border:0;background:#D5E4F6;border-radius:3px;}QProgressBar::chunk{background:#0BAA95;border-radius:3px;}");
     summaryLayout->addWidget(m_impl->progress);
-    m_impl->messageLabel = makeLabel(QStringLiteral("选择来源与测量时长，实板测量前请确认接线并保持手指静止。"),
+    m_impl->messageLabel = makeLabel(QStringLiteral("请选择串口，确认接线并保持手指静止。"),
                                      QStringLiteral("muted"), summary);
     m_impl->messageLabel->setObjectName("monitoringMessage");
     m_impl->messageLabel->setWordWrap(true);
@@ -497,51 +485,39 @@ MonitoringWorkspace::MonitoringWorkspace(services::MonitoringService &monitoring
     form->setHorizontalSpacing(12);
     form->setVerticalSpacing(8);
     m_impl->subjectCombo = new QComboBox(setup);
+    m_impl->subjectCombo->setPlaceholderText("请先登记受测者");
     m_impl->deviceCombo = new QComboBox(setup);
-    m_impl->scenarioCombo = new QComboBox(setup);
-    m_impl->seedSpin = new QSpinBox(setup);
+    m_impl->deviceCombo->addItem("ESP32 · PLS00001",-2);
     prepareField(m_impl->subjectCombo);
     prepareField(m_impl->deviceCombo);
-    prepareField(m_impl->scenarioCombo);
-    prepareField(m_impl->seedSpin);
     for(auto *field:setup->findChildren<QWidget*>()){
         if(qobject_cast<QComboBox*>(field)||qobject_cast<QSpinBox*>(field))field->setMinimumHeight(34);
     }
     m_impl->subjectCombo->setObjectName(QStringLiteral("monitoringSubjectCombo"));
     m_impl->deviceCombo->setObjectName(QStringLiteral("monitoringDeviceCombo"));
-    m_impl->scenarioCombo->setObjectName(QStringLiteral("monitoringScenarioCombo"));
-    m_impl->scenarioCombo->addItem(QStringLiteral("正常静息 · 约 72 bpm"), QStringLiteral("NORMAL_REST"));
-    m_impl->scenarioCombo->addItem(QStringLiteral("心率偏快 · 约 112 bpm"), QStringLiteral("NORMAL_FAST"));
-    m_impl->scenarioCombo->addItem(QStringLiteral("接触不良"), QStringLiteral("POOR_CONTACT"));
-    m_impl->scenarioCombo->addItem(QStringLiteral("明显噪声"), QStringLiteral("NOISY"));
-    m_impl->scenarioCombo->addItem(QStringLiteral("无信号"), QStringLiteral("NO_SIGNAL"));
-    m_impl->scenarioCombo->addItem(QStringLiteral("周期缺段"), QStringLiteral("DROPOUTS"));
-    m_impl->seedSpin->setRange(1, 2147483647);
-    m_impl->seedSpin->setValue(20261225);
     form->addRow(makeLabel(QStringLiteral("受测者（教学假名）"), QStringLiteral("muted"), setup), m_impl->subjectCombo);
     form->addRow(makeLabel(QStringLiteral("采集设备"), QStringLiteral("muted"), setup), m_impl->deviceCombo);
-    form->addRow(makeLabel(QStringLiteral("模拟场景"), QStringLiteral("muted"), setup), m_impl->scenarioCombo);
-    form->addRow(makeLabel(QStringLiteral("随机种子"), QStringLiteral("muted"), setup), m_impl->seedSpin);
     m_impl->mode=new QComboBox(setup);
     prepareField(m_impl->mode);
     m_impl->mode->setObjectName("hardwareMode");
     m_impl->mode->setMinimumHeight(36);
-    m_impl->mode->addItem("实时预览 · 不保存","PREVIEW");
+    m_impl->mode->addItem("实时预览","PREVIEW");
     m_impl->mode->addItem("正式测量 · 校准后保存","MEASURE");
     form->insertRow(0,"工作模式",m_impl->mode);
     form->addRow("实板串口",m_impl->port);
     form->addRow("时长 · 0 为连续",m_impl->duration);
     setupLayout->addLayout(form);
-    m_impl->consent=new QCheckBox("教师指导下已确认接线与教学授权",setup);
-    m_impl->consent->setObjectName("hardwareConsent");
-    setupLayout->addWidget(m_impl->consent);
-    m_impl->consent->setStyleSheet("QCheckBox#hardwareConsent{spacing:9px;padding:6px;color:#20476D;}"
-        "QCheckBox#hardwareConsent::indicator{width:18px;height:18px;background:white;border:2px solid #547395;border-radius:4px;}"
-        "QCheckBox#hardwareConsent::indicator:checked{background:#087868;border:3px solid #96E2D9;}");
     m_impl->modeHint=makeLabel("","bodyDark",setup);
     m_impl->modeHint->setObjectName("modeHint");
     m_impl->modeHint->setWordWrap(true);
     setupLayout->addWidget(m_impl->modeHint);
+    m_impl->recordNow=makeButton("准备记录","secondary",{},setup);
+    m_impl->recordNow->setObjectName("prepareRecording");
+    connect(m_impl->recordNow,&QPushButton::clicked,this,[this]{
+        refreshSubjects();
+        m_impl->mode->setCurrentIndex(m_impl->mode->findData("MEASURE"));
+    });
+    m_impl->recordNow->hide();
     m_impl->configLabel = makeLabel(QString(), QStringLiteral("muted"), setup);
     m_impl->configLabel->setWordWrap(true);
     m_impl->configLabel->setObjectName(QStringLiteral("monitoringConfigHint"));
@@ -553,7 +529,7 @@ MonitoringWorkspace::MonitoringWorkspace(services::MonitoringService &monitoring
     auto *notice = makeCard(QStringLiteral("softWarmCard"), setup);
     auto *noticeLayout = new QVBoxLayout(notice);
     noticeLayout->setContentsMargins(11, 9, 11, 9);
-    auto *note = makeLabel(QStringLiteral("USB 常用 COM5，蓝牙传出常用 COM7。请先关闭独立波形工具。仅用于教学观察。"),
+    auto *note = makeLabel(QStringLiteral("USB 常用 COM5，蓝牙传出常用 COM7。连接前请关闭独立波形工具。"),
                            QStringLiteral("bodyDark"), notice);
     note->setWordWrap(true);
     noticeLayout->addWidget(note);
@@ -566,6 +542,15 @@ MonitoringWorkspace::MonitoringWorkspace(services::MonitoringService &monitoring
     m_impl->detailLabel=makeLabel("等待采集","bodyDark",signalCard);
     m_impl->detailLabel->setWordWrap(true);
     details->addWidget(m_impl->detailLabel);
+    auto *completed=m_impl->completedActions=new QWidget(signalCard);
+    auto *actions=new QHBoxLayout(completed);
+    actions->setContentsMargins(0,4,0,0);
+    auto *history=makeButton("查看分析","secondary",{},completed);
+    auto *report=makeButton("导出报告","primary",{},completed);
+    history->setObjectName("openLastHistory");report->setObjectName("openLastReport");
+    actions->addWidget(history);actions->addWidget(report);
+    details->addWidget(completed);
+    completed->hide();
     right->addWidget(signalCard);
     right->addStretch();
     columns->addLayout(right, 4);
@@ -575,8 +560,9 @@ MonitoringWorkspace::MonitoringWorkspace(services::MonitoringService &monitoring
     auto launch = [this]() {
         Impl &d = *m_impl;
         const bool preview=d.previewMode();
-        if (d.monitoring->monitoringActive()){
-            if(d.monitoring->snapshot().state=="REVIEW"){d.startButton->setEnabled(false);d.monitoring->confirmSignal();}
+        if (d.monitoring->snapshot().state=="REVIEW"){
+            d.startButton->setEnabled(false);
+            d.monitoring->confirmSignal();
             return;
         }
         auto report=[&d](const QString &reason){
@@ -584,9 +570,6 @@ MonitoringWorkspace::MonitoringWorkspace(services::MonitoringService &monitoring
             d.messageLabel->setProperty("validation",reason);
         };
         d.messageLabel->setProperty("validation",QString());
-        if(d.real() && !preview && !d.consent->isChecked()){
-            report("请先确认教师指导、探头接线和教学授权。");return;
-        }
         const auto selected=d.deviceCombo->currentData();
         const auto subject=d.subjectCombo->currentData();
         d.refreshDirectory();
@@ -595,8 +578,15 @@ MonitoringWorkspace::MonitoringWorkspace(services::MonitoringService &monitoring
         }
         const int si = d.subjectCombo->currentIndex();
         const int di = d.deviceCombo->currentIndex();
-        if ((!preview && (si < 0 || si >= d.subjects.size())) || di < 0 || (!d.real() && di >= d.devices.size())) {
+        if ((!preview && (si < 0 || si >= d.subjects.size())) || di < 0) {
             report("请先在受测者与设备管理中启用教学假名与设备。");
+            return;
+        }
+        if(d.monitoring->monitoringActive()){
+            if(!preview && d.monitoring->beginCalibration(d.subjects.at(si),d.duration->value())){
+                d.startButton->setEnabled(false);
+                d.mode->setEnabled(false);
+            }else report("请确认当前预览状态后重试。");
             return;
         }
         QString error;
@@ -607,19 +597,17 @@ MonitoringWorkspace::MonitoringWorkspace(services::MonitoringService &monitoring
         }
         services::MonitorRequest request;
         if(!preview)request.subject = d.subjects.at(si);
-        if(d.real()){
+        {
             auto registered=d.directory->registerPulseDevice(QDateTime::currentMSecsSinceEpoch());
             if(!registered){report(registered.message);return;}
             for(const auto &item:d.directory->devices())
                 if(item.origin=="REAL" && item.deviceCode=="PLS00001")request.device=item;
             request.port=d.port->currentText().trimmed().toUpper();
             request.checkOnly=preview;
-        } else request.device = d.devices.at(di);
+        }
         request.durationSeconds=preview?0:d.duration->value();
         request.config = loaded->config;
         request.configSnapshotId = loaded->snapshot.id;
-        request.scenario = d.scenarioCombo->currentData().toString();
-        request.seed = static_cast<quint32>(d.seedSpin->value());
         if (!d.monitoring->startMonitoring(request, &error)) {
             report(QStringLiteral("无法开始：") + error);
             return;
@@ -629,17 +617,12 @@ MonitoringWorkspace::MonitoringWorkspace(services::MonitoringService &monitoring
     };
     connect(m_impl->startButton,&QPushButton::clicked,this,launch);
     auto changeMode=[this]{
-        m_impl->consent->setChecked(false);
         m_impl->showSource();
     };
     connect(m_impl->deviceCombo,&QComboBox::currentIndexChanged,this,changeMode);
     connect(m_impl->mode,&QComboBox::currentIndexChanged,this,changeMode);
     connect(m_impl->port,&QComboBox::currentTextChanged,this,changeMode);
     connect(m_impl->subjectCombo,&QComboBox::currentIndexChanged,this,changeMode);
-    connect(m_impl->consent,&QCheckBox::toggled,this,[this](bool checked){
-        m_impl->consent->setText(checked?"已确认接线与教学授权":"教师指导下已确认接线与教学授权");
-        m_impl->showSource();
-    });
     connect(m_impl->pauseButton, &QPushButton::clicked, this, [this] {
         const QString state = m_impl->monitoring->snapshot().state;
         if (state=="PAUSED" || state=="PREVIEW_PAUSED") m_impl->monitoring->requestResume();
@@ -664,6 +647,19 @@ void MonitoringWorkspace::showEvent(QShowEvent *event)
         m_impl->refreshConfigHint();
         m_impl->showSource();
     }
+}
+
+void MonitoringWorkspace::refreshSubjects()
+{
+    if (!m_impl->monitoring->monitoringActive() || m_impl->monitoring->snapshot().state=="PREVIEW")
+        m_impl->refreshDirectory();
+}
+
+void MonitoringWorkspace::bindConnection(ConnectionPage &page)
+{
+    auto &d=*m_impl;
+    page.bindMonitor(*d.monitoring,*d.port,*d.subjectCombo,*d.duration,*d.mode,
+                     *d.startButton,*d.stopButton,*d.messageLabel);
 }
 
 MonitoringWorkspace::~MonitoringWorkspace() = default;

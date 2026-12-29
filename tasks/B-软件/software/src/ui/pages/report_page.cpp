@@ -47,7 +47,7 @@ ReportPage::ReportPage(QWidget *parent)
     : PreviewPage(QStringLiteral("page_report"), parent)
 {
     auto *header = new PageHeader(
-        QStringLiteral("报告导出"),
+        QStringLiteral("数据与报告导出"),
         QStringLiteral("把监测数据、趋势与告警，整理为可追溯的教学记录"),
         this);
     auto *exportButton = makeButton(QStringLiteral("导出报告"), QStringLiteral("primary"),
@@ -167,7 +167,7 @@ ReportPage::ReportPage(QWidget *parent)
                                            QColor(QStringLiteral("#4C75DA")), 18, privacy),
                              Qt::AlignTop);
     auto *privacyText = makeLabel(
-        QStringLiteral("仅含教学假名与监测摘要，\n不写入真实身份信息。"),
+        QStringLiteral("报告包含教学假名\n和监测摘要。"),
         QStringLiteral("bodyDark"), privacy);
     privacyText->setWordWrap(true);
     privacyLayout->addWidget(privacyText, 1);

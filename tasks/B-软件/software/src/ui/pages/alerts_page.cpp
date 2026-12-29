@@ -127,7 +127,7 @@ AlertsPage::AlertsPage(QWidget *parent)
     footerLayout->addWidget(new IconLabel(QStringLiteral("info"),
                                           QColor(QStringLiteral("#4778DF")), 18, footer));
     auto *footerText = makeLabel(
-        QStringLiteral("告警只作教学提示，不构成医疗诊断；所有阈值与判定口径均待确认。"),
+        QStringLiteral("设置心率上下限和持续时间，查看超出阈值的记录。"),
         QStringLiteral("bodyDark"), footer);
     footerText->setWordWrap(true);
     footerLayout->addWidget(footerText, 1);

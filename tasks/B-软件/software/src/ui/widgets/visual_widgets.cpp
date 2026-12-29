@@ -281,7 +281,7 @@ void WaveformPreview::paintEvent(QPaintEvent *)
     painter.setFont(uiFont(10));
     painter.drawText(QRectF(16, height() - 29, width() - 32, 20),
                      Qt::AlignRight | Qt::AlignVCenter,
-                     QStringLiteral("示意图形 · 非实测波形"));
+                     QStringLiteral("脉搏波形示意图"));
 }
 
 // ---------------------------------------------------------------------------

@@ -125,7 +125,7 @@ QString AlertService::localSuggestion(const AlertListItem &item)
         : QStringLiteral("高于教学上限 %1 bpm").arg(alert.thresholdBpm, 0, 'f', 1);
     return QStringLiteral("本次测得 %1，%2，质量等级 %3。建议先让受测者安静休息，"
                           "检查传感器贴合与手指温度，并复测确认；若多次出现或伴随不适，请及时告知教师。"
-                          "本提示为本地规则生成的教学观察建议，不构成医疗诊断。")
+                          "本次提示由本机告警规则触发。")
         .arg(bpmText(alert), direction, alert.qualityGrade);
 }
 
@@ -156,7 +156,7 @@ QVector<AlertListItem> AlertService::list(storage::AlertStatusFilter status,
     }
     QSqlQuery meta(m_database.connection());
     if (!meta.prepare(QStringLiteral(
-            "SELECT su.alias, d.display_name, s.origin, s.input_mode "
+            "SELECT su.alias, d.display_name, s.origin, s.input_mode,s.subject_id,s.device_id "
             "FROM sessions s JOIN subjects su ON su.id=s.subject_id "
             "JOIN devices d ON d.id=s.device_id WHERE s.id=?"))) {
         return fail(meta.lastError().text());
@@ -171,6 +171,8 @@ QVector<AlertListItem> AlertService::list(storage::AlertStatusFilter status,
         }
         item.subjectAlias = meta.value(0).toString();
         item.deviceName = meta.value(1).toString();
+        item.subjectId=meta.value(4).toLongLong();
+        item.deviceId=meta.value(5).toLongLong();
         item.origin = meta.value(2).toString();
         item.inputMode = meta.value(3).toString();
         meta.finish();
@@ -238,14 +240,140 @@ bool AlertService::acknowledge(qint64 alertId, const QString &acknowledgedBy,
 
 HistoryService::HistoryService(storage::Database &database) : m_database(database) {}
 
+QImage waveImage(const QVector<BoardSample> &points,qint64 from,qint64 to,qint64 marker)
+{
+    QImage image(1440,420,QImage::Format_RGB32);
+    image.fill(QColor("#F2F8FC"));
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QColor("#DCE8F5"));
+    for(int x=0;x<1440;x+=72)p.drawLine(x,0,x,420);
+    for(int y=0;y<420;y+=42)p.drawLine(0,y,1440,y);
+    p.setFont(QFont("Microsoft YaHei UI",17));
+    p.setPen(QColor("#20476D"));
+    if(points.isEmpty() || to<=from){
+        p.drawText(image.rect(),Qt::AlignCenter,"此时间段暂无采样点");
+        return image;
+    }
+    double lo=4095,hi=0;
+    for(const auto &v:points){
+        lo=qMin(lo,qMin(v.raw,v.filtered.value_or(v.raw)));
+        hi=qMax(hi,qMax(v.raw,v.filtered.value_or(v.raw)));
+    }
+    auto xFor=[&](qint64 t){return 92.+1330.*(t-from)/(to-from);};
+    auto yFor=[&](double v){return 382.-344.*(v-lo)/qMax(1.,hi-lo);};
+    p.drawText(12,40,QString::number(qRound(hi)));
+    p.drawText(12,387,QString::number(qRound(lo)));
+    for(bool filtered:{false,true}){
+        p.setPen(QPen(QColor(filtered?"#009B84":"#5088EC"),filtered?3.5:2.2));
+        QPointF previous;
+        qint64 last=-1,time=0;
+        for(const auto &v:points){
+            if(filtered && !v.filtered){last=-1;continue;}
+            const QPointF pos(xFor(v.time),yFor(filtered?*v.filtered:v.raw));
+            if(last>=0 && last+1==v.sequence && v.time-time<=50)p.drawLine(previous,pos);
+            else p.drawPoint(pos);
+            last=v.sequence;time=v.time;previous=pos;
+        }
+    }
+    if(marker>=from && marker<to){
+        p.setPen(QPen(QColor("#D65C39"),3,Qt::DashLine));
+        p.drawLine(QPointF(xFor(marker),0),QPointF(xFor(marker),420));
+    }
+    return image;
+}
+
+HistoryService AlertService::history() const {return HistoryService(m_database);}
+
+QVector<BoardSession> HistoryService::measurements(qint64 id,QString *error) const
+{
+    QVector<BoardSession> rows;
+    QSqlQuery q(m_database.connection());
+    q.prepare(R"SQL(
+        SELECT s.id,s.subject_id,s.device_id,s.started_at_utc_ms,s.ended_at_utc_ms,
+               u.alias,d.display_name,s.firmware_version,coalesce(b.port,s.source_ref),c.sampling_rate_hz,c.filter_method,
+               count(r.id),count(r.heart_rate_bpm),avg(r.heart_rate_bpm),min(r.heart_rate_bpm),
+               max(r.heart_rate_bpm),avg(r.quality_score),
+               (SELECT count(*) FROM raw_samples a WHERE a.session_id=s.id),
+               (SELECT sum(missing_to_seq-missing_from_seq+1) FROM acquisition_gaps g WHERE g.session_id=s.id),b.active_ms
+        FROM sessions s LEFT JOIN board_measurements b ON b.session_id=s.id JOIN devices d ON d.id=s.device_id JOIN subjects u ON u.id=s.subject_id
+        JOIN config_snapshots c ON c.id=s.config_snapshot_id
+        LEFT JOIN processed_results r ON r.session_id=s.id
+        WHERE s.origin='REAL' AND (?=0 OR s.id=?) AND s.ended_at_utc_ms IS NOT NULL
+        GROUP BY s.id ORDER BY s.started_at_utc_ms DESC
+    )SQL");
+    q.addBindValue(id);q.addBindValue(id);
+    if(!q.exec()){setError(error,q.lastError().text());return {};}
+    while(q.next()){
+        BoardSession r;
+        r.id=q.value(0).toLongLong();r.subjectId=q.value(1).toLongLong();r.deviceId=q.value(2).toLongLong();
+        r.start=q.value(3).toLongLong();r.end=q.value(4).toLongLong();
+        r.alias=q.value(5).toString();r.device=q.value(6).toString();r.firmware=q.value(7).toString();
+        r.port=q.value(8).toString();r.hz=q.value(9).toInt();r.filter=q.value(10).toString();
+        r.total=q.value(11).toInt();r.valid=q.value(12).toInt();r.average=q.value(13).toDouble();
+        r.low=q.value(14).toDouble();r.high=q.value(15).toDouble();r.quality=q.value(16).toDouble();
+        r.samples=q.value(17).toLongLong();r.missing=q.value(18).toLongLong();
+        r.duration=q.value(19).isNull()?r.end-r.start:q.value(19).toLongLong();
+        rows.append(r);
+    }
+    return rows;
+}
+
+QVector<BoardSample> HistoryService::waveform(qint64 id,qint64 start,qint64 end,QString *error) const
+{
+    // 缩放和拖动时只取当前时间窗，避免长记录一次加载到内存。
+    QSqlQuery q(m_database.connection());
+    q.prepare(R"SQL(
+        SELECT a.sampled_at_utc_ms,a.source_seq,a.raw_adc,p.filtered_value
+        FROM raw_samples a JOIN sessions s ON s.id=a.session_id
+        LEFT JOIN processed_samples p ON p.raw_sample_id=a.id AND p.session_id=s.id
+        WHERE s.origin='REAL' AND s.id=? AND a.sampled_at_utc_ms>=? AND a.sampled_at_utc_ms<?
+        ORDER BY a.sampled_at_utc_ms,a.id LIMIT 6500
+    )SQL");
+    q.addBindValue(id);q.addBindValue(start);q.addBindValue(end);
+    if(!q.exec()){setError(error,q.lastError().text());return {};}
+    QVector<BoardSample> result;
+    while(q.next()){
+        BoardSample p;
+        p.time=q.value(0).toLongLong();p.sequence=q.value(1).toLongLong();p.raw=q.value(2).toDouble();
+        if(!q.value(3).isNull()) p.filtered=q.value(3).toDouble();
+        result.append(p);
+    }
+    return result;
+}
+
+QVector<BoardEvent> HistoryService::events(qint64 from,qint64 to,QString *error) const
+{
+    QSqlQuery q(m_database.connection());
+    q.prepare("SELECT s.id,e.stamp,u.alias,e.category,e.detail,e.id,e.confirmed_at "
+              "FROM board_events e JOIN sessions s ON s.id=e.session_id JOIN subjects u ON u.id=s.subject_id "
+              "WHERE s.origin='REAL' AND e.stamp>=? AND e.stamp<? ORDER BY e.stamp DESC");
+    q.addBindValue(from);q.addBindValue(to);
+    if(!q.exec()){setError(error,q.lastError().text());return {};}
+    QVector<BoardEvent> result;
+    while(q.next())result.append(BoardEvent{q.value(0).toLongLong(),q.value(1).toLongLong(),
+        q.value(2).toString(),q.value(3).toString(),q.value(4).toString(),
+        q.value(5).toLongLong(),q.value(6).toLongLong()});
+    return result;
+}
+
+bool AlertService::confirmEvent(qint64 event,const QString &name)
+{
+    QSqlQuery q(m_database.connection());
+    q.prepare("UPDATE board_events SET confirmed_at=?,confirmed_by=? WHERE id=? AND confirmed_at IS NULL "
+              "AND session_id IN (SELECT id FROM sessions WHERE origin='REAL')");
+    q.addBindValue(QDateTime::currentMSecsSinceEpoch());q.addBindValue(name);q.addBindValue(event);
+    return q.exec() && q.numRowsAffected()==1;
+}
+
 bool HistoryService::validate(const HistoryFilter &filter, QString *error) const
 {
     if (filter.fromUtcMs < 0 || filter.toUtcMs <= filter.fromUtcMs) {
         setError(error, QStringLiteral("查询时间范围无效：结束时间必须晚于开始时间。"));
         return false;
     }
-    if (filter.origin != QStringLiteral("SIMULATED") && filter.origin != QStringLiteral("REAL")) {
-        setError(error, QStringLiteral("请选择明确的来源（模拟或真实）；不同来源不混合统计。"));
+    if (filter.origin != QStringLiteral("REAL")) {
+        setError(error, QStringLiteral("请选择实板测量记录。"));
         return false;
     }
     if (filter.bucketMs < 1000 || filter.bucketMs > 86400000) {
@@ -542,9 +670,11 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                                  const QString &displayTimezoneId, const QString &exportDir,
                                  const QString &operatorLabel, QString *savedPath, QString *error)
 {
-    const QString suffix = format.trimmed().toUpper();
+    const auto kind=format.trimmed().toUpper();
+    const bool part=kind=="RAW" || kind=="PROCESSED" || kind=="ALERTS";
+    const QString suffix=part?QStringLiteral("CSV"):kind;
     if (suffix != QStringLiteral("PDF") && suffix != QStringLiteral("CSV")) {
-        setError(error, QStringLiteral("仅支持 PDF 或 CSV 格式。"));
+        setError(error, QStringLiteral("请选择 PDF 或 CSV 格式。"));
         return false;
     }
     const QTimeZone zone(displayTimezoneId.toUtf8());
@@ -554,12 +684,18 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
     }
     HistoryFilter filter = inputFilter;
     filter.page = 1;
-    filter.pageSize = 100000; // max validation bound is 1000; report uses a larger bound below.
-    if (filter.pageSize > 1000) {
-        filter.pageSize = 1000;
-    }
+    filter.pageSize = 1000;
     HistoryService history(m_database);
     // Reports summarize the entire range even when the screen pages details.
+    if(filter.sessionId>0){
+        const auto records=history.measurements(filter.sessionId,error);
+        if(records.isEmpty() || (filter.subjectId && records.first().subjectId!=filter.subjectId)
+            || (filter.deviceId && records.first().deviceId!=filter.deviceId)
+            || records.first().end<filter.fromUtcMs || records.first().start>=filter.toUtcMs){
+            setError(error,"请核对受测者、测量编号、设备和时间范围。");
+            return false;
+        }
+    }
     HistoryFilter validation = filter;
     validation.pageSize = 50;
     QString validationError;
@@ -575,9 +711,12 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
     // summary numbers still come from the complete SQL aggregation.
     AlertService alertService(m_database);
     QString alertError;
-    const QVector<AlertListItem> alerts = alertService.list(
+    auto alerts = alertService.list(
         storage::AlertStatusFilter::Any, filter.fromUtcMs, filter.toUtcMs, filter.origin,
         filter.sessionId, &alertError);
+    alerts.removeIf([&](const AlertListItem &item){
+        return (filter.subjectId && filter.subjectId!=item.subjectId) || (filter.deviceId && filter.deviceId!=item.deviceId);
+    });
     if (!alertError.isEmpty()) {
         setError(error, alertError);
         return false;
@@ -591,7 +730,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
     const QString token = QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
     const QString fileName = QStringLiteral("PulseLab_%1_%2_%3.%4")
         .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")),
-             filter.origin.toLower(), token, suffix.toLower());
+             filter.origin.toLower()+"_"+kind.toLower(), token, suffix.toLower());
     const QString path = directory.absoluteFilePath(fileName);
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
@@ -632,7 +771,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
             painter.setPen(muted);
             painter.drawText(QRect(content.left(), content.top() + 44, content.width(), 38),
                              Qt::TextWordWrap,
-                             QStringLiteral("教学观察记录，不作为医疗诊断依据。来源：%1 · 结果时间口径：computed_at_utc_ms 处理计算时间 · 时区：%2")
+                             QStringLiteral("数据来源：%1 · 时间按处理结果的计算时间显示 · 时区：%2")
                                  .arg(filter.origin, zone.id()));
             int y = content.top() + 96;
             auto section = [&](const QString &heading) {
@@ -750,14 +889,14 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                     ++shownGaps;
                 }
                 if (shownGaps < summary.gaps.size()) {
-                    line(QStringLiteral("PDF 仅展示前 %1 条缺口；全部 %2 条见 CSV 或历史页面。")
+                    line(QStringLiteral("PDF 展示前 %1 条缺口；全部 %2 条见 CSV 或历史页面。")
                              .arg(shownGaps).arg(summary.gaps.size()));
                 }
             }
             y += 8;
-            section(QStringLiteral("04  告警与人工确认"));
+            section(QStringLiteral("04  心率告警与人工确认"));
             if (alerts.isEmpty()) {
-                line(QStringLiteral("范围内没有触发告警。"));
+                line(QStringLiteral("范围内未触发心率告警。"));
             } else {
                 int shown = 0;
                 for (const AlertListItem &item : alerts) {
@@ -775,7 +914,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                              .arg(a.ruleVersion).arg(state));
                 }
                 if (alerts.size() > 12) {
-                    line(QStringLiteral("PDF 仅展示前 12 条；全部 %1 条见 CSV 或告警页面。").arg(alerts.size()));
+                    line(QStringLiteral("PDF 展示前 12 条；全部 %1 条见 CSV 或告警页面。").arg(alerts.size()));
                 }
             }
             y += 8;
@@ -847,9 +986,46 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                     line(QStringLiteral("其余 %1 组版本见 CSV 或数据字典。").arg(versions.size() - shownVersions));
                 }
             }
-            line(QStringLiteral("模拟来源不会伪装为真实测量；本报告不用于诊断、治疗或健康筛查。"));
+            if(filter.sessionId>0 && filter.origin=="REAL"){
+                const auto records=history.measurements(filter.sessionId);
+                if(!records.isEmpty()){
+                    const auto &r=records.first();
+                    const auto t=qMax(filter.fromUtcMs,r.start);
+                    const auto end=qMin(filter.toUtcMs,qMin(r.end+1,t+10000));
+                    const auto points=history.waveform(r.id,t,end);
+                    if(!points.isEmpty() && writer.newPage()){
+                        y=content.top();
+                        section("实板测量 · 原始波形与滤波波形");
+                        line(QString("受测者 %1   ·   %2   ·   %3   ·   固件 %4").arg(r.alias,r.device,r.port,r.firmware));
+                        line(QString("整次记录 %1 秒   ·   %2 Hz   ·   %3   ·   %4 点   ·   缺失 %5 点")
+                             .arg(r.duration/1000.,0,'f',1).arg(r.hz).arg(r.filter).arg(r.samples).arg(r.missing));
+                        line(QString("波形片段 %1 至 %2").arg(displayTime(t,zone),displayTime(end,zone)));
+                        line("蓝色为原始 ADC，绿色为滤波值。");
+                        painter.drawImage(QRect(content.left(),y,content.width(),210),waveImage(points,t,end));
+                    }
+                }
+            }
+            QSqlQuery incidents(m_database.connection());
+            incidents.prepare("SELECT e.stamp,u.alias,e.category,e.detail,e.confirmed_at FROM board_events e "
+                "JOIN sessions s ON s.id=e.session_id JOIN subjects u ON u.id=s.subject_id "
+                "WHERE e.stamp>=? AND e.stamp<? AND s.origin='REAL' AND (?=0 OR s.subject_id=?) "
+                "AND (?=0 OR s.device_id=?) AND (?=0 OR s.id=?) ORDER BY e.stamp");
+            for(qint64 v:{filter.fromUtcMs,filter.toUtcMs,filter.subjectId,filter.subjectId,
+                          filter.deviceId,filter.deviceId,filter.sessionId,filter.sessionId})incidents.addBindValue(v);
+            if(!incidents.exec())writeError=incidents.lastError().text();
+            bool firstEvent=true;
+            while(incidents.next()){
+                if(firstEvent || y>content.bottom()-55){
+                    if(!writer.newPage()){writeError="设备事件分页失败";break;}
+                    firstEvent=false;y=content.top();section("信号与设备事件");
+                }
+                line(QString("%1   %2   %3   %4").arg(displayTime(incidents.value(0).toLongLong(),zone),
+                    incidents.value(1).toString(),incidents.value(2).toString(),
+                    incidents.value(4).isNull()?"待确认":"已确认"));
+                subline(incidents.value(3).toString());
+            }
             painter.end();
-            written = true;
+            written = writeError.isEmpty();
         }
     } else {
         constexpr int kColumnCount = 43;
@@ -900,6 +1076,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
         QSqlQuery q(m_database.connection());
         // Sample rows are selected by their persisted event time, as before.
         // The explicit time columns below distinguish acquisition, receipt and processing.
+        if(kind=="CSV" || kind=="RAW"){
         q.prepare(QStringLiteral(
             "SELECT 'RAW', rs.session_id, su.alias, d.display_name, s.origin, s.input_mode, "
             "rs.received_at_utc_ms, rs.source_seq, rs.raw_adc, d.device_code, rs.sampled_at_utc_ms, "
@@ -927,7 +1104,8 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                 emitRow(c);
             }
         } else { writeError = q.lastError().text(); }
-        if (writeError.isEmpty()) {
+        }
+        if (writeError.isEmpty() && (kind=="CSV" || kind=="PROCESSED")) {
             q.prepare(QStringLiteral(
                 "SELECT 'PROCESSED', ps.session_id, su.alias, d.display_name, s.origin, s.input_mode, "
                 "ps.computed_at_utc_ms, rs.source_seq, rs.raw_adc, ps.filtered_value, d.device_code, "
@@ -958,7 +1136,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                 }
             } else { writeError = q.lastError().text(); }
         }
-        if (writeError.isEmpty()) {
+        if (writeError.isEmpty() && kind!="RAW") {
             q.prepare(QStringLiteral(
                 "SELECT 'RESULT', pr.session_id, su.alias, d.display_name, s.origin, s.input_mode, "
                 "pr.computed_at_utc_ms, pr.result_status, pr.heart_rate_bpm, pr.quality_score, "
@@ -985,6 +1163,8 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                     QStringList c = blankRow();
                     for (int i = 0; i < 7; ++i) c[i] = q.value(i).toString();
                     c[7] = displayTime(q.value(6).toLongLong(), zone);
+                    if(kind=="ALERTS" && q.value(12).isNull())continue;
+                    if(kind=="ALERTS")c[0]="ALERT";
                     c[11] = q.value(7).toString();
                     for (int i = 12; i <= 20; ++i) c[i] = q.value(i - 4).toString();
                     c[21] = q.value(17).isNull() ? QString() : displayTime(q.value(17).toLongLong(), zone);
@@ -1011,7 +1191,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                 }
             } else { writeError = q.lastError().text(); }
         }
-        if (writeError.isEmpty()) {
+        if (writeError.isEmpty() && kind=="CSV") {
             q.prepare(QStringLiteral(
                 "SELECT 'GAP', g.session_id, su.alias, d.display_name, s.origin, s.input_mode, "
                 "g.started_at_utc_ms, g.missing_from_seq, g.missing_to_seq, g.ended_at_utc_ms, "
@@ -1042,6 +1222,26 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                     emitRow(c);
                 }
             } else { writeError = q.lastError().text(); }
+        }
+        if(writeError.isEmpty() && (kind=="CSV" || kind=="ALERTS")){
+            q.prepare("SELECT s.id,u.alias,d.display_name,s.origin,s.input_mode,e.stamp,e.category,e.detail,"
+                      "e.confirmed_by,e.confirmed_at,d.device_code,e.id FROM board_events e "
+                      "JOIN sessions s ON s.id=e.session_id JOIN subjects u ON u.id=s.subject_id "
+                      "JOIN devices d ON d.id=s.device_id WHERE e.stamp>=? AND e.stamp<? AND s.origin='REAL' "
+                      "AND (?=0 OR s.subject_id=?) AND (?=0 OR s.device_id=?) AND (?=0 OR s.id=?) ORDER BY e.stamp");
+            for(qint64 v:{filter.fromUtcMs,filter.toUtcMs,filter.subjectId,filter.subjectId,
+                          filter.deviceId,filter.deviceId,filter.sessionId,filter.sessionId})q.addBindValue(v);
+            if(!q.exec())writeError=q.lastError().text();
+            else while(q.next()){
+                auto c=blankRow();
+                c[0]="EVENT";
+                for(int i=0;i<6;++i)c[i+1]=q.value(i).toString();
+                c[7]=displayTime(q.value(5).toLongLong(),zone);
+                c[15]=q.value(7).toString();c[16]=q.value(11).toString();c[17]=q.value(6).toString();
+                c[20]=q.value(8).toString();c[23]=q.value(10).toString();
+                if(!q.value(9).isNull())c[21]=displayTime(q.value(9).toLongLong(),zone);
+                emitRow(c);
+            }
         }
         stream.flush();
         if (writeError.isEmpty() && stream.status() != QTextStream::Ok) {

@@ -74,11 +74,11 @@ void UiSmokeTest::shellHasSixNativePages()
 
     const QStringList expectedTitles = {
         QStringLiteral("受测者与设备管理"),
-        QStringLiteral("连接与校准"),
+        QStringLiteral("设备连接与校准"),
         QStringLiteral("实时脉搏监测"),
         QStringLiteral("异常告警"),
-        QStringLiteral("历史趋势分析"),
-        QStringLiteral("报告导出")
+        QStringLiteral("历史数据分析"),
+        QStringLiteral("数据与报告导出")
     };
     QCOMPARE(window.pageTitles(), expectedTitles);
 
@@ -190,7 +190,7 @@ void UiSmokeTest::everyPreviewActionShowsHonestNotice()
     }
 
     // The monitoring page deliberately exposes a disabled stop button.
-    QVERIFY2(checkedButtons >= 14, "Expected every wired preview action to be exercised.");
+    QVERIFY2(checkedButtons >= 12, "Expected every wired preview action to be exercised.");
     QVERIFY(disabledButtons >= 1);
     window.close();
     QTest::qWait(20);

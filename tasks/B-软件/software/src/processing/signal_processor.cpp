@@ -10,6 +10,7 @@
 namespace pulselab::processing {
 namespace {
 
+constexpr int kLiveResetMs = 2000;
 constexpr double kNoSignalAcRms = 6.0;
 constexpr double kWeakSignalAcRms = 24.0;
 constexpr double kNoiseRatioBase = 0.55;
@@ -198,6 +199,9 @@ void SignalProcessor::discardPartialHistory()
     m_filterHistory.clear();
     m_analysisHistory.clear();
     m_guard = LiveGuard{};
+    m_liveReady = false;
+    m_consecutiveBad = 0;
+    m_artifactTail = 0;
 }
 
 void SignalProcessor::noteGap()
@@ -336,6 +340,9 @@ ProcessingResult SignalProcessor::processSample(const AdcSample &sample)
     m_previous = sample;
     if(!m_context.liveChecks)return processContiguous(sample);
     if(reason.isEmpty())reason=checkLive(sample,issue);
+    // 削顶或突跳会影响多个滤波点。标出受影响的范围，原始值和滤波输出照常保存。
+    if (m_liveReady && (issue==SignalIssue::Saturation || issue==SignalIssue::LowQuality))
+        m_artifactTail=m_filterSamples;
     auto result=processContiguous(sample);
     result.algorithmVersion=QString::fromLatin1(kLiveAlgorithmVersion);
     if(reason.isEmpty() && result.analysisWindow.sampleCount==m_windowSamples
@@ -343,26 +350,46 @@ ProcessingResult SignalProcessor::processSample(const AdcSample &sample)
         issue=result.heartRate.issue;
         reason=result.heartRate.message;
     }
-    if(!reason.isEmpty()){
-        result.heartRate={};
-        result.heartRate.status=HeartRateStatus::Invalid;
-        result.heartRate.issue=issue;
-        result.heartRate.message=reason;
-        result.quality={};
-        result.quality.level=QualityLevel::Unacceptable;
-        result.quality.issues={issue};
-        result.quality.message=reason;
-        result.resetWindow=true;
-        // 保留短窗用于持续判断弱信号，禁止坏样本进入下一次预热。
-        m_filterHistory.clear();
-        m_analysisHistory.clear();
-        m_recoveringGap=false;
-        if(issue==SignalIssue::Saturation || issue==SignalIssue::LowQuality || issue==SignalIssue::DataGap)
-            m_guard=LiveGuard{};
-        m_guard.lastPeak=-1;
-        m_guard.interval=0;
-        m_guard.armed=true;
+    if(reason.isEmpty()){
+        m_consecutiveBad=0;
+        if(result.heartRate.status==HeartRateStatus::Valid) m_liveReady=true;
+        return result;
     }
+    result.heartRate={};
+    result.heartRate.status=HeartRateStatus::Invalid;
+    result.heartRate.issue=issue;
+    result.heartRate.message=reason;
+    result.quality={};
+    result.quality.level=QualityLevel::Unacceptable;
+    result.quality.issues={issue};
+    result.quality.message=reason;
+    // 首次有效读数之后，连续异常满两秒才清空。序号或时间断开仍立即隔离。
+    if(m_liveReady && issue!=SignalIssue::DataGap){
+        const int elapsed=++m_consecutiveBad*1000/m_context.config.samplingRateHz;
+        if(elapsed<kLiveResetMs){
+            result.transientMs=elapsed;
+            result.quality.message=QStringLiteral("%1 · 信号波动 %2 秒，持续 %3 秒后重新预热")
+                .arg(reason).arg(elapsed/1000.,0,'f',2).arg(kLiveResetMs/1000);
+            // 放弃异常峰的间隔基准，避免后续好峰反复与同一个旧峰比较。
+            m_guard.lastPeak=-1;
+            m_guard.interval=0;
+            m_guard.armed=true;
+            return result;
+        }
+    }
+    m_liveReady=false;
+    m_consecutiveBad=0;
+    m_artifactTail=0;
+    result.resetWindow=true;
+    // 保留短窗用于持续判断弱信号，禁止坏样本进入下一次预热。
+    m_filterHistory.clear();
+    m_analysisHistory.clear();
+    m_recoveringGap=false;
+    if(issue==SignalIssue::Saturation || issue==SignalIssue::LowQuality || issue==SignalIssue::DataGap)
+        m_guard=LiveGuard{};
+    m_guard.lastPeak=-1;
+    m_guard.interval=0;
+    m_guard.armed=true;
     return result;
 }
 
@@ -379,7 +406,8 @@ ProcessingResult SignalProcessor::processContiguous(const AdcSample &sample)
     result.configVersionNo = m_context.configVersionNo;
     result.config = m_context.config;
 
-    m_analysisHistory.push_back({sample, result.filteredAdc});
+    m_analysisHistory.push_back({sample, result.filteredAdc, m_artifactTail>0});
+    if(m_artifactTail>0) --m_artifactTail;
     while (static_cast<int>(m_analysisHistory.size()) > m_windowSamples) {
         m_analysisHistory.pop_front();
     }
@@ -412,10 +440,17 @@ HeartRateReading SignalProcessor::evaluate(SignalQuality *quality) const
     const int samplingRate = m_context.config.samplingRateHz;
     std::vector<double> filtered(static_cast<std::size_t>(n));
     std::vector<double> prefix(static_cast<std::size_t>(n) + 1, 0.0);
+    // 跳过受突跳影响的点，不填补缺失波峰，也不把两段波峰连成一个心搏间隔。
+    std::vector<int> excluded(n+1,0);
     int saturated = 0;
     bool contactLost = false;
     for (int i = 0; i < n; ++i) {
         const FilteredSample &entry = m_analysisHistory[static_cast<std::size_t>(i)];
+        excluded[i+1]=excluded[i]+int(entry.artifact);
+        if(entry.artifact){
+            prefix[i+1]=prefix[i];
+            continue;
+        }
         filtered[static_cast<std::size_t>(i)] = entry.filtered;
         prefix[static_cast<std::size_t>(i) + 1] =
             prefix[static_cast<std::size_t>(i)] + entry.filtered;
@@ -429,20 +464,23 @@ HeartRateReading SignalProcessor::evaluate(SignalQuality *quality) const
 
     // Slow baseline removal for the estimator only. This does not alter the
     // emitted filteredAdc: it removes <~0.5 Hz drift before peak measurement.
+    const int usable=std::max(1,n-excluded[n]);
+    const auto skipped=[&](int i){return excluded[i+1]!=excluded[i];};
     const int radius = std::max(1, samplingRate);
     std::vector<double> ac(static_cast<std::size_t>(n), 0.0);
     double squareSum = 0.0;
     for (int i = 0; i < n; ++i) {
+        if(skipped(i))continue;
         const int left = std::max(0, i - radius);
         const int right = std::min(n - 1, i + radius);
         const double baseline = (prefix[static_cast<std::size_t>(right) + 1]
                                  - prefix[static_cast<std::size_t>(left)])
-                                / static_cast<double>(right - left + 1);
+                                / static_cast<double>(right - left + 1 - (excluded[right+1]-excluded[left]));
         const double value = filtered[static_cast<std::size_t>(i)] - baseline;
         ac[static_cast<std::size_t>(i)] = value;
         squareSum += value * value;
     }
-    const double acRms = std::sqrt(squareSum / static_cast<double>(n));
+    const double acRms = std::sqrt(squareSum / static_cast<double>(usable));
 
     // Measure raw sample-to-sample roughness before the selectable smoothing
     // stage. A very wide moving average can hide excessive acquisition noise;
@@ -451,6 +489,7 @@ HeartRateReading SignalProcessor::evaluate(SignalQuality *quality) const
     // the configured filter method and window.
     std::vector<double> rawPrefix(static_cast<std::size_t>(n) + 1, 0.0);
     for (int i = 0; i < n; ++i) {
+        if(skipped(i)){rawPrefix[i+1]=rawPrefix[i];continue;}
         rawPrefix[static_cast<std::size_t>(i) + 1] =
             rawPrefix[static_cast<std::size_t>(i)]
             + static_cast<double>(m_analysisHistory[static_cast<std::size_t>(i)].input.rawAdc);
@@ -458,26 +497,30 @@ HeartRateReading SignalProcessor::evaluate(SignalQuality *quality) const
     std::vector<double> rawAc(static_cast<std::size_t>(n), 0.0);
     double rawSquareSum = 0.0;
     for (int i = 0; i < n; ++i) {
+        if(skipped(i))continue;
         const int left = std::max(0, i - radius);
         const int right = std::min(n - 1, i + radius);
         const double baseline = (rawPrefix[static_cast<std::size_t>(right) + 1]
                                  - rawPrefix[static_cast<std::size_t>(left)])
-                                / static_cast<double>(right - left + 1);
+                                / static_cast<double>(right - left + 1 - (excluded[right+1]-excluded[left]));
         const double value =
             static_cast<double>(m_analysisHistory[static_cast<std::size_t>(i)].input.rawAdc)
             - baseline;
         rawAc[static_cast<std::size_t>(i)] = value;
         rawSquareSum += value * value;
     }
-    const double rawAcRms = std::sqrt(rawSquareSum / static_cast<double>(n));
+    const double rawAcRms = std::sqrt(rawSquareSum / static_cast<double>(usable));
     double secondSquareSum = 0.0;
+    int differences=0;
     for (int i = 1; i < n - 1; ++i) {
+        if(excluded[i+2]!=excluded[i-1])continue;
+        ++differences;
         const double second = rawAc[static_cast<std::size_t>(i) + 1]
                               - 2.0 * rawAc[static_cast<std::size_t>(i)]
                               + rawAc[static_cast<std::size_t>(i) - 1];
         secondSquareSum += second * second;
     }
-    const double d2Rms = std::sqrt(secondSquareSum / static_cast<double>(std::max(1, n - 2)));
+    const double d2Rms = std::sqrt(secondSquareSum / static_cast<double>(std::max(1, differences)));
     const double noiseRatio = rawAcRms > 1e-9 ? d2Rms / rawAcRms : 0.0;
 
     double maxP = 0.0;
@@ -489,6 +532,7 @@ HeartRateReading SignalProcessor::evaluate(SignalQuality *quality) const
     const int refractory = std::max(1, static_cast<int>(
         std::floor(60.0 * samplingRate / m_context.config.hrUpperBpm)));
     for (int i = 1; i < n - 1; ++i) {
+        if(excluded[i+2]!=excluded[i-1])continue;
         const double value = ac[static_cast<std::size_t>(i)];
         if (value <= threshold || value <= ac[static_cast<std::size_t>(i) - 1]
             || value < ac[static_cast<std::size_t>(i) + 1]) {
@@ -505,6 +549,7 @@ HeartRateReading SignalProcessor::evaluate(SignalQuality *quality) const
 
     std::vector<double> intervals;
     for (std::size_t i = 1; i < peaks.size(); ++i) {
+        if(excluded[peaks[i]]!=excluded[peaks[i-1]])continue;
         intervals.push_back(static_cast<double>(peaks[i] - peaks[i - 1]));
     }
     double consistency = 0.0;

@@ -193,7 +193,7 @@ MonitoringPage::MonitoringPage(QWidget *parent)
         }
     }
     pipelineLayout->addStretch();
-    pipelineLayout->addWidget(makeLabel(QStringLiteral("步骤 02 仅展示界面与流程"),
+    pipelineLayout->addWidget(makeLabel(QStringLiteral("流程预览"),
                                         QStringLiteral("muted"), pipeline));
     contentLayout()->addWidget(pipeline);
 

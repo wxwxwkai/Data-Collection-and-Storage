@@ -75,6 +75,20 @@ std::unique_ptr<Database> Database::open(const StorageLocations &locations, Stor
     }
 
     bool ok = instance->configure(error);
+    if(ok && existed){
+        // 升级前用 SQLite 一致性快照保存旧版（含 WAL 中已提交的记录）。
+        QSqlQuery version(db);
+        if(version.exec("SELECT max(version) FROM schema_migrations") && version.next() && version.value(0).toInt()==4){
+            version.finish();
+            QSqlQuery backup(db);
+            backup.prepare("VACUUM INTO ?");
+            backup.addBindValue(QDir(locations.backupDir).filePath("before-board-v5-"+suffix+".sqlite3"));
+            if(!backup.exec()){
+                ok=false;
+                setStorageError(error,"UPGRADE_BACKUP","升级前备份失败，请检查磁盘空间和备份目录。");
+            }
+        }
+    }
     if (ok) {
         StorageError migrationError;
         const MigrationReport report = applyMigrations(db, &migrationError);

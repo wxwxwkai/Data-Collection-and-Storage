@@ -7,11 +7,11 @@ class AcquisitionTest final : public QObject {
 
 private slots:
     void initTestCase();
-    void realPortProtocolAndTimedStop();
+    void realPortProtocolRejectsSimulator();
     void configurationValidationAndStoredRoundTrip();
     void snapshotsAreVersionedPersistentAndImmutable();
     void simulatorIsDeterministicAndCoversAllScenarios();
     void simulatorRateControlsDeliveryAndDropoutsAreRecorded();
     void replayRejectsInvalidOrMislabeledFilesAndPlaysPausedData();
-    void connectionPageConfiguresFreezesAndReplaysSyntheticData();
+    void connectionPagePersistsHardwareSettings();
 };

@@ -624,7 +624,7 @@ void ProcessingTest::changingFrozenContextChangesMetadataAndOutput()
     QCOMPARE(original.config.hrWindowMs, 8000);
 }
 
-void ProcessingTest::realtimeGuardResetsImmediately()
+void ProcessingTest::liveWindowSurvivesBriefDisturbancesAfterWarmup()
 {
     for(int hz:{50,100}){
         auto cfg=defaultConfig();
@@ -646,14 +646,25 @@ void ProcessingTest::realtimeGuardResetsImmediately()
         };
         for(int i=0;i<6*hz-1;++i)QVERIFY(!wave(i,75).heartRate.bpm);
         QVERIFY(wave(6*hz-1,75).heartRate.bpm);
-        for(int raw:{4095,0}){
+        // 成功预热后，短暂异常不丢失进度，异常期间不输出有效读数。
+        for(int raw:{4095,0,3500}){
             const auto bad=feed(raw);
-            QVERIFY(bad.resetWindow && !bad.heartRate.bpm);
-            QCOMPARE(processor.currentAnalysisWindow().sampleCount,0);
-            for(int i=0;i<6*hz-1;++i)QVERIFY(!wave(i,75).heartRate.bpm);
-            QVERIFY(wave(6*hz-1,75).heartRate.bpm);
+            QVERIFY(!bad.resetWindow && !bad.heartRate.bpm && bad.transientMs>0);
+            QCOMPARE(processor.currentAnalysisWindow().sampleCount,6*hz);
+            for(int i=0;i<hz;++i){
+                const auto ok=wave(int(seq),75);
+                QVERIFY(!ok.resetWindow);
+                if(i==hz-1)QVERIFY(ok.heartRate.bpm);
+            }
         }
-        QVERIFY(feed(3500).resetWindow);
+        for(int i=1;i<2*hz;++i){
+            const auto r=feed(i%2?0:4095);
+            QVERIFY(!r.resetWindow && r.transientMs>0 && !r.heartRate.bpm);
+        }
+        QVERIFY(feed(0).resetWindow);
+        QCOMPARE(processor.currentAnalysisWindow().sampleCount,0);
+        QVERIFY(feed(3500).transientMs==0);
+        QVERIFY(feed(0).resetWindow);
         for(int bpm:{45,180}){
             processor.reset();
             QString reason;
@@ -678,7 +689,19 @@ void ProcessingTest::realtimeGuardResetsImmediately()
         processor.reset();
         for(int i=0;i<6*hz;++i)wave(i,75);
         QVERIFY(processor.currentAnalysisWindow().sampleCount==6*hz);
-        for(int i=0;i<hz;++i)feed(1900);
+        for(int i=0;i<hz;++i)QVERIFY(!feed(1900).resetWindow);
+        QCOMPARE(processor.currentAnalysisWindow().sampleCount,6*hz);
+        for(int i=0;i<3*hz;++i)feed(1900);
+        QCOMPARE(processor.currentAnalysisWindow().sampleCount,0);
+        processor.reset();
+        for(int i=0;i<60*hz;++i){
+            const auto r=(i>=7*hz && i%(3*hz)<hz/10)?feed(4095):wave(i,75);
+            QVERIFY2(!r.resetWindow,qPrintable(QString("%1 Hz 第 %2 点 %3").arg(hz).arg(i).arg(r.quality.message)));
+            if(i>=6*hz)QCOMPARE(r.analysisWindow.sampleCount,6*hz);
+        }
+        QVERIFY(!feed(4095).resetWindow);
+        ++seq;
+        QVERIFY(wave(int(seq),75).resetWindow);
         QCOMPARE(processor.currentAnalysisWindow().sampleCount,0);
         processor.noteGap();
         QCOMPARE(wave(0,75).analysisWindow.sampleCount,1);

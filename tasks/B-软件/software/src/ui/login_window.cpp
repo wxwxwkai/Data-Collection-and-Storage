@@ -141,7 +141,7 @@ public:
         layout->addWidget(title);
         layout->addSpacing(8);
         auto *subtitle = makeLabel(
-            admin ? QStringLiteral("管理员账号只用于首次初始化。请妥善保管密码；本机不提供手机找回。")
+            admin ? QStringLiteral("首次使用请创建管理员账号，并妥善保管登录 ID 和密码。")
                   : QStringLiteral("创建后，请返回登录页点击右侧“用户登录”。"),
             QStringLiteral("authDialogSubtitle"), card);
         subtitle->setWordWrap(true);
@@ -303,7 +303,7 @@ LoginWindow::LoginWindow(services::AuthService &auth, QWidget *parent)
     brandLayout->addSpacing(17);
     auto *heroBody = makeLabel(
         QStringLiteral("登录后进入脉搏采集、实时监测与趋势回顾工作台。\n"
-                       "账号只属于本机，教学记录仍使用独立的教学假名。"),
+                       "账号保存在本机，教学记录使用独立的教学假名。"),
         QStringLiteral("authHeroBody"), brandPanel);
     heroBody->setWordWrap(true);
     heroBody->setMaximumWidth(470);
@@ -330,7 +330,7 @@ LoginWindow::LoginWindow(services::AuthService &auth, QWidget *parent)
     topRow->setContentsMargins(0, 0, 0, 0);
     topRow->addWidget(makePill(QStringLiteral("身份验证"), QStringLiteral("blue"), card));
     topRow->addStretch();
-    auto *localTag = makeLabel(QStringLiteral("仅限本机"), QStringLiteral("authLocalTag"), card);
+    auto *localTag = makeLabel(QStringLiteral("本机账号"), QStringLiteral("authLocalTag"), card);
     topRow->addWidget(localTag);
     cardLayout->addLayout(topRow);
     cardLayout->addSpacing(18);

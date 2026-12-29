@@ -8,6 +8,10 @@
 #include "ui/widgets/visual_widgets.h"
 
 #include <QDateTime>
+#include <QDialog>
+#include <QComboBox>
+#include <QSpinBox>
+#include <QFormLayout>
 #include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -180,7 +184,7 @@ SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QW
     auto *header = new PageHeader(
         QStringLiteral("受测者与设备管理"),
         QStringLiteral("管理教学假名与本地设备，所有有效变更即时保存到本机数据库"),
-        this, QStringLiteral("步骤 04 · 本地存储"));
+        this, QStringLiteral("本机档案"));
     auto *headerAdd = makeButton(QStringLiteral("新增受测者"), QStringLiteral("primary"),
                                  QStringLiteral("user-plus"), this);
     headerAdd->setObjectName(QStringLiteral("headerAddSubjectButton"));
@@ -235,7 +239,7 @@ SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QW
     subjectsTitleRow->addStretch(1);
     subjectsHeading->addLayout(subjectsTitleRow);
     subjectsHeading->addWidget(makeLabel(
-        QStringLiteral("仅保存教学假名；停用后记录仍保留，可随时重新启用"),
+        QStringLiteral("使用教学假名登记。停用后保留记录，可随时重新启用"),
         QStringLiteral("muted"), subjects));
     subjectsTop->addLayout(subjectsHeading, 1);
     subjectsLayout->addLayout(subjectsTop);
@@ -293,7 +297,7 @@ SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QW
     privacyLayout->addWidget(new IconLabel(QStringLiteral("shield"),
                                            QColor(QStringLiteral("#3E77EB")), 18, privacy));
     auto *privacyText = makeLabel(
-        QStringLiteral("隐私边界 · 仅使用教学假名，不采集真实身份证号、病历或人脸信息。"),
+        QStringLiteral("请使用教学假名登记受测者，保护个人隐私。"),
         QStringLiteral("bodyDark"), privacy);
     privacyText->setWordWrap(true);
     privacyLayout->addWidget(privacyText, 1);
@@ -322,13 +326,13 @@ SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QW
     devicesTitleRow->addStretch(1);
     devicesHeading->addLayout(devicesTitleRow);
     devicesHeading->addWidget(makeLabel(
-        QStringLiteral("此处新增模拟设备，实板从实时监测页登记"),
+        QStringLiteral("连接时自动登记，USB 与蓝牙共用设备编号"),
         QStringLiteral("muted"), devices));
     devicesTop->addLayout(devicesHeading, 1);
     devicesLayout->addLayout(devicesTop);
     devicesLayout->addSpacing(9);
 
-    m_deviceFieldLabel = makeLabel(QStringLiteral("模拟设备显示名称"),
+    m_deviceFieldLabel = makeLabel(QStringLiteral("设备显示名称"),
                                    QStringLiteral("directoryFieldLabel"), devices);
     m_deviceCounter = makeLabel(QStringLiteral("0 / 64"),
                                 QStringLiteral("directoryCounter"), devices);
@@ -346,11 +350,11 @@ SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QW
     deviceInputRow->setContentsMargins(0, 0, 0, 0);
     deviceInputRow->setSpacing(8);
     m_deviceInput = makeDirectoryInput(QStringLiteral("deviceDisplayNameInput"),
-                                       QStringLiteral("例如：模拟脉搏采集器 A"), devices);
-    m_deviceInput->setAccessibleName(QStringLiteral("模拟设备显示名称"));
+                                       QStringLiteral("点击下方设备的「编辑」修改名称"), devices);
+    m_deviceInput->setAccessibleName(QStringLiteral("设备显示名称"));
     deviceInputRow->addWidget(m_deviceInput, 1);
-    m_deviceSubmit = makeButton(QStringLiteral("登记设备"), QStringLiteral("softMint"),
-                                QStringLiteral("plus"), devices);
+    m_deviceSubmit = makeButton(QStringLiteral("保存名称"), QStringLiteral("softMint"),
+                                QStringLiteral("check"), devices);
     m_deviceSubmit->setObjectName(QStringLiteral("deviceSubmitButton"));
     m_deviceSubmit->setMinimumWidth(118);
     deviceInputRow->addWidget(m_deviceSubmit);
@@ -379,7 +383,7 @@ SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QW
     sourceLayout->setSpacing(8);
     sourceLayout->addWidget(makeLabel(QStringLiteral("当前来源"), QStringLiteral("metricLabel"),
                                       sourceStrip));
-    sourceLayout->addWidget(makePill(QStringLiteral("模拟设备"), QStringLiteral("blue"),
+    sourceLayout->addWidget(makePill(QStringLiteral("USB / 蓝牙"), QStringLiteral("blue"),
                                      sourceStrip));
     sourceLayout->addWidget(makePill(QStringLiteral("支持 ESP32 串口"), QStringLiteral("neutral"),
                                      sourceStrip));
@@ -429,7 +433,7 @@ SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QW
     });
 
     updateSubjectCounter();
-    updateDeviceCounter();
+    cancelDeviceEdit();
     refreshDirectory();
 }
 
@@ -491,6 +495,8 @@ void SubjectDevicePage::beginSubjectEdit(qint64 id, const QString &alias)
 
 void SubjectDevicePage::beginDeviceEdit(qint64 id, const QString &displayName)
 {
+    m_deviceInput->setEnabled(true);
+    m_deviceSubmit->setEnabled(true);
     m_editingDeviceId = id;
     m_deviceInput->setText(displayName);
     m_deviceInput->setFocus(Qt::ShortcutFocusReason);
@@ -515,9 +521,11 @@ void SubjectDevicePage::cancelSubjectEdit()
 
 void SubjectDevicePage::cancelDeviceEdit()
 {
+    m_deviceInput->setEnabled(false);
+    m_deviceSubmit->setEnabled(false);
     m_editingDeviceId = -1;
-    m_deviceFieldLabel->setText(QStringLiteral("模拟设备显示名称"));
-    m_deviceSubmit->setText(QStringLiteral("登记设备"));
+    m_deviceFieldLabel->setText(QStringLiteral("设备显示名称"));
+    m_deviceSubmit->setText(QStringLiteral("保存名称"));
     m_deviceCancel->hide();
     m_deviceInput->clear();
     updateDeviceCounter();
@@ -572,17 +580,6 @@ void SubjectDevicePage::submitDevice()
         setDeviceMessage(QStringLiteral("设备显示名称已更新并保存到本机。"),
                          QStringLiteral("success"));
         emit previewRequested(QStringLiteral("设备名称已更新并保存。"));
-    } else {
-        const services::DirectoryResult result = m_service->registerSimulatedDevice(
-            m_deviceInput->text(), now);
-        if (!result) {
-            setDeviceMessage(result.message, QStringLiteral("error"));
-            return;
-        }
-        m_deviceInput->clear();
-        setDeviceMessage(QStringLiteral("模拟设备已登记并保存到本机。"),
-                         QStringLiteral("success"));
-        emit previewRequested(QStringLiteral("模拟设备已登记并保存。"));
     }
     refreshDirectory();
 }
@@ -670,6 +667,45 @@ void SubjectDevicePage::reloadSubjectRows()
                     subject.isActive ? QStringLiteral("停用") : QStringLiteral("启用"),
                     subject.isActive ? QStringLiteral("warm") : QStringLiteral("softMint"),
                     QStringLiteral("subjectToggleButton_%1").arg(subject.id), row);
+                auto *profile=makeCompactButton("档案","softBlue","subjectProfile_"+QString::number(subject.id),row);
+                rowLayout->addWidget(profile,0,Qt::AlignVCenter);
+                connect(profile,&QPushButton::clicked,this,[this,subject]{
+                    auto value=m_service->profile(subject.id);
+                    if(!value){setSubjectMessage("读取档案失败","error");return;}
+                    QDialog dialog(this);
+                    dialog.setStyleSheet("QDialog{background:#F6FAFF;}");
+                    dialog.setWindowTitle("受测者档案 · "+subject.alias);
+                    dialog.setMinimumWidth(420);
+                    auto *form=new QFormLayout(&dialog);
+                    form->setContentsMargins(24,24,24,24);
+                    form->setSpacing(14);
+                    auto *age=new QSpinBox(&dialog);
+                    age->setRange(0,130);age->setSpecialValueText("未填写");age->setValue(value->age);
+                    auto *gender=new QComboBox(&dialog);
+                    gender->addItems({"未填写","男","女","其他"});
+                    if(!value->gender.isEmpty())gender->setCurrentText(value->gender);
+                    auto *note=new QLineEdit(value->note,&dialog);
+                    note->setMaxLength(240);
+                    for(auto *w:{static_cast<QWidget*>(age),static_cast<QWidget*>(gender),static_cast<QWidget*>(note)}){
+                        w->setProperty("workspaceField",true);w->setMinimumHeight(36);
+                    }
+                    form->addRow("年龄",age);form->addRow("性别",gender);form->addRow("备注",note);
+                    form->addRow("累计测量",makeLabel(QString("%1 次").arg(value->measurements),"bodyDark",&dialog));
+                    form->addRow("最近测量",makeLabel(value->lastTime?displayZoneTimestamp(value->lastTime):"暂无记录","muted",&dialog));
+                    auto *history=makeButton("历史记录","secondary",{},&dialog);
+                    history->setEnabled(value->measurements>0 && bool(openHistory));
+                    auto *save=makeButton("保存资料","primary",{},&dialog);
+                    form->addRow(history,save);
+                    connect(history,&QPushButton::clicked,&dialog,[&]{dialog.done(2);});
+                    connect(save,&QPushButton::clicked,&dialog,&QDialog::accept);
+                    const int result=dialog.exec();
+                    if(result==2){openHistory(subject.id);return;}
+                    if(result!=QDialog::Accepted)return;
+                    value->age=age->value();value->gender=gender->currentIndex()?gender->currentText():QString();
+                    value->note=note->text();
+                    if(m_service->saveProfile(subject.id,*value))setSubjectMessage("档案已保存","success");
+                    else setSubjectMessage("保存档案失败","error");
+                });
                 rowLayout->addWidget(edit, 0, Qt::AlignVCenter);
                 rowLayout->addWidget(toggle, 0, Qt::AlignVCenter);
                 layout->addWidget(row);
@@ -707,7 +743,8 @@ void SubjectDevicePage::reloadDeviceRows()
         return;
     }
     QString error;
-    const QVector<storage::Device> rows = m_service->devices(&error);
+    auto rows = m_service->devices(&error);
+    rows.removeIf([](const storage::Device &item){return item.origin!="REAL";});
     QWidget *host = makeDirectoryListHost(m_deviceScroll, QStringLiteral("deviceDirectoryList"));
     auto *layout = qobject_cast<QVBoxLayout *>(host->layout());
     if (!error.isEmpty()) {
@@ -728,11 +765,14 @@ void SubjectDevicePage::reloadDeviceRows()
         if (rows.isEmpty()) {
             layout->addWidget(makeDirectoryEmpty(
                 QStringLiteral("watch"), QColor(QStringLiteral("#13A1B3")),
-                QColor(QStringLiteral("#DDF7FA")), QStringLiteral("还没有模拟采集设备"),
-                QStringLiteral("输入显示名称即可登记一台本地模拟设备；不会连接真实硬件。"),
+                QColor(QStringLiteral("#DDF7FA")), QStringLiteral("等待登记 ESP32"),
+                QStringLiteral("前往连接与校准，选择串口并连接设备。"),
                 host));
         } else {
             for (const storage::Device &device : rows) {
+                auto *info=makeLabel(m_service->lastConnection(device.id),"muted",host);
+                info->setWordWrap(true);
+                layout->addWidget(info);
                 auto *row = new QFrame(host);
                 row->setObjectName(QStringLiteral("directoryRow"));
                 row->setAttribute(Qt::WA_StyledBackground, true);
@@ -756,7 +796,7 @@ void SubjectDevicePage::reloadDeviceRows()
                          tooltipTimestamp(device.updatedAtUtcMs), device.origin));
                 text->addWidget(name);
                 auto *meta = makeLabel(
-                    QStringLiteral("%1 · %2").arg(device.origin,device.deviceCode),
+                    QStringLiteral("%1 · %2").arg("ESP32",device.deviceCode),
                     QStringLiteral("directoryMeta"), row);
                 meta->setObjectName(QStringLiteral("deviceCode_%1").arg(device.id));
                 meta->setMaximumWidth(kDirectoryNameWidth);

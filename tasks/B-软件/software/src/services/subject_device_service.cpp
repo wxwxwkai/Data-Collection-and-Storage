@@ -3,6 +3,9 @@
 #include "storage/storage_error.h"
 
 #include <QRandomGenerator>
+#include <QSqlQuery>
+#include <QDateTime>
+#include "storage/database.h"
 
 #include <algorithm>
 
@@ -69,7 +72,7 @@ DirectoryResult validateDeviceName(const QString &raw, QString *normalized)
     const QString value = normalizedDirectoryText(raw);
     if (value.isEmpty()) {
         return failure(DirectoryError::InvalidDeviceName,
-                       QStringLiteral("请输入模拟设备的显示名称，不能只包含空白。"));
+                       QStringLiteral("请输入设备显示名称，不能只包含空白。"));
     }
     const int length = value.toUcs4().size();
     if (length > kDeviceNameMaxCodePoints) {
@@ -110,8 +113,45 @@ qint64 effectiveUpdateTime(qint64 existingUpdatedAtUtcMs, qint64 requestedUtcMs)
 } // namespace
 
 SubjectDeviceService::SubjectDeviceService(storage::Database &database)
-    : m_repository(database)
+    : m_database(database), m_repository(database)
 {
+}
+
+std::optional<SubjectProfile> SubjectDeviceService::profile(qint64 subjectId) const
+{
+    QSqlQuery q(m_database.connection());
+    q.prepare("SELECT n.age,n.gender,n.note,count(s.id),max(s.started_at_utc_ms) FROM subjects u "
+              "LEFT JOIN subject_notes n ON n.subject_id=u.id "
+              "LEFT JOIN sessions s ON s.subject_id=u.id AND s.origin='REAL' AND s.ended_at_utc_ms IS NOT NULL "
+              "WHERE u.id=? GROUP BY u.id");
+    q.addBindValue(subjectId);
+    if(!q.exec() || !q.next())return std::nullopt;
+    return SubjectProfile{q.value(0).toInt(),q.value(1).toString(),q.value(2).toString(),
+                          q.value(3).toInt(),q.value(4).toLongLong()};
+}
+
+bool SubjectDeviceService::saveProfile(qint64 subjectId,const SubjectProfile &value)
+{
+    if(value.age<0 || value.age>130 || value.note.size()>240 || value.gender.size()>12)return false;
+    QSqlQuery q(m_database.connection());
+    q.prepare("INSERT INTO subject_notes(subject_id,age,gender,note) VALUES(?,NULLIF(?,0),?,?) "
+              "ON CONFLICT(subject_id) DO UPDATE SET age=excluded.age,gender=excluded.gender,note=excluded.note");
+    q.addBindValue(subjectId);q.addBindValue(value.age);
+    q.addBindValue(value.gender);q.addBindValue(value.note.trimmed());
+    return q.exec();
+}
+
+QString SubjectDeviceService::lastConnection(qint64 deviceId) const
+{
+    QSqlQuery q(m_database.connection());
+    q.prepare("SELECT b.port,s.firmware_version,c.sampling_rate_hz,s.started_at_utc_ms FROM sessions s "
+              "JOIN config_snapshots c ON c.id=s.config_snapshot_id LEFT JOIN board_measurements b ON b.session_id=s.id "
+              "WHERE s.device_id=? AND s.origin='REAL' ORDER BY s.started_at_utc_ms DESC LIMIT 1");
+    q.addBindValue(deviceId);
+    if(!q.exec() || !q.next())return "等待首次测量";
+    return QString("最近测量  %1    ·    %2    ·    %3 Hz    ·    固件 %4")
+        .arg(QDateTime::fromMSecsSinceEpoch(q.value(3).toLongLong()).toString("yyyy-MM-dd HH:mm"),
+            q.value(0).toString()).arg(q.value(2).toInt()).arg(q.value(1).toString());
 }
 
 DirectoryResult SubjectDeviceService::createSubject(const QString &rawAlias, qint64 nowUtcMs)

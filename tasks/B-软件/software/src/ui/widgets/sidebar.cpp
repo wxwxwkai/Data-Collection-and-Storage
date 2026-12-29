@@ -22,11 +22,11 @@ QStringList Sidebar::pageNames()
 {
     return {
         QStringLiteral("受测者与设备管理"),
-        QStringLiteral("连接与校准"),
+        QStringLiteral("设备连接与校准"),
         QStringLiteral("实时脉搏监测"),
         QStringLiteral("异常告警"),
-        QStringLiteral("历史趋势分析"),
-        QStringLiteral("报告导出")
+        QStringLiteral("历史数据分析"),
+        QStringLiteral("数据与报告导出")
     };
 }
 
@@ -179,7 +179,7 @@ Sidebar::Sidebar(QWidget *parent)
     noteTop->addStretch();
     noteLayout->addLayout(noteTop);
     auto *noteBody = makeLabel(
-        QStringLiteral("测量仅用于教学演示，\n不作为医疗诊断依据。"),
+        QStringLiteral("实时查看脉搏波形，\n回顾历次测量结果。"),
         QStringLiteral("sideNoteBody"), note);
     noteBody->setWordWrap(true);
     noteLayout->addWidget(noteBody);

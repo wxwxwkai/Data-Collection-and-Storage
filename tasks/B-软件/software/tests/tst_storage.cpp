@@ -359,7 +359,7 @@ void StorageTest::migrationIsAtomicAndRepeatable()
 {
     TempDir temp;
     QVERIFY2(temp.isValid(), qPrintable(temp.errorString()));
-    QCOMPARE(migrationCatalog().size(), 4);
+    QCOMPARE(migrationCatalog().size(), 5);
     QCOMPARE(migrationCatalog().first().statements.size(), 63);
     QCOMPARE(migrationCatalog().at(1).version, 2);
     QCOMPARE(migrationCatalog().at(2).version, 3);
@@ -378,7 +378,7 @@ void StorageTest::migrationIsAtomicAndRepeatable()
     QVERIFY(QFileInfo(locations.backupDir).isDir());
     QVERIFY(QFileInfo(locations.exportDir).isDir());
     QVERIFY(QFileInfo(locations.attachmentDir).isDir());
-    QCOMPARE(database->schemaVersion(&error), 4);
+    QCOMPARE(database->schemaVersion(&error), 5);
     QVERIFY2(!error.isError(), qPrintable(describe(error)));
     QVERIFY(!database->inTransaction());
 
@@ -386,13 +386,13 @@ void StorageTest::migrationIsAtomicAndRepeatable()
     QVERIFY(tables.exec(QStringLiteral(
         "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")));
     QVERIFY(tables.next());
-    QCOMPARE(tables.value(0).toInt(), 15);
+    QCOMPARE(tables.value(0).toInt(), 18);
     tables.finish();
     QSqlQuery indexes(database->connection());
     QVERIFY(indexes.exec(QStringLiteral(
         "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND sql IS NOT NULL")));
     QVERIFY(indexes.next());
-    QCOMPARE(indexes.value(0).toInt(), 17);
+    QCOMPARE(indexes.value(0).toInt(), 18);
     indexes.finish();
     QSqlQuery triggers(database->connection());
     QVERIFY(triggers.exec(QStringLiteral("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger'")));
@@ -403,8 +403,8 @@ void StorageTest::migrationIsAtomicAndRepeatable()
     // Calling the migrator again is a no-op: no duplicate history and no rewrite.
     MigrationReport repeat = applyMigrations(database->connection(), &error);
     QVERIFY2(!error.isError(), qPrintable(describe(error)));
-    QCOMPARE(repeat.initialVersion, 4);
-    QCOMPARE(repeat.finalVersion, 4);
+    QCOMPARE(repeat.initialVersion, 5);
+    QCOMPARE(repeat.finalVersion, 5);
     QCOMPARE(repeat.appliedCount, 0);
     QSqlQuery history(database->connection());
     QVERIFY(history.exec(QStringLiteral(
@@ -425,16 +425,39 @@ void StorageTest::migrationIsAtomicAndRepeatable()
     QCOMPARE(history.value(0).toInt(), 4);
     QCOMPARE(history.value(1).toString(), QStringLiteral("subject_directory_update"));
     QCOMPARE(history.value(2).toString().size(), 64);
+    QVERIFY(history.next());
+    QCOMPARE(history.value(0).toInt(),5);
+    QCOMPARE(history.value(1).toString(),QStringLiteral("board_measurements"));
     QVERIFY(!history.next());
     history.finish();
 
-    // A cold reopen rechecks history and keeps the schema.
+    // 在临时库中重建上一版结构，验证升级会留下独立且可读的旧版快照。
+    {
+        QSqlQuery old(database->connection());
+        QVERIFY(old.exec("DROP TABLE board_measurements"));
+        QVERIFY(old.exec("DROP TABLE board_events"));
+        QVERIFY(old.exec("DROP TABLE subject_notes"));
+        QVERIFY(old.exec("DELETE FROM schema_migrations WHERE version=5"));
+        QVERIFY(old.exec("INSERT INTO subjects(alias,is_active,created_at_utc_ms,updated_at_utc_ms) VALUES('升级验证',1,1,1)"));
+    }
     database.reset();
     database = Database::open(locations, &error);
     QVERIFY2(database != nullptr, qPrintable(describe(error)));
-    QCOMPARE(database->schemaVersion(&error), 4);
+    QCOMPARE(database->schemaVersion(&error), 5);
 
-    // If a checksum is altered, verify refuses to accept the database.
+    const auto copies=QDir(locations.backupDir).entryList({"before-board-v5-*.sqlite3"},QDir::Files);
+    QCOMPARE(copies.size(),1);
+    QSqlQuery check(database->connection());
+    check.prepare("ATTACH DATABASE ? AS prior");
+    check.addBindValue(QDir(locations.backupDir).filePath(copies.first()));
+    QVERIFY(check.exec());
+    QVERIFY(check.exec("SELECT max(version) FROM prior.schema_migrations") && check.next());
+    QCOMPARE(check.value(0).toInt(),4);
+    QVERIFY(check.exec("SELECT count(*) FROM subjects WHERE alias='升级验证'") && check.next());
+    QCOMPARE(check.value(0).toInt(),1);
+    check.finish();
+    QVERIFY(check.exec("DETACH DATABASE prior"));
+
     QSqlQuery tamper(database->connection());
     QVERIFY(tamper.exec(QStringLiteral("UPDATE schema_migrations SET checksum='bad'")));
     int version = -1;
@@ -963,7 +986,7 @@ void StorageTest::backupRestoreRoundTripAndIsolation()
     QVERIFY2(info.has_value(), qPrintable(describe(error)));
     QVERIFY(QFileInfo::exists(info->backupFile));
     QVERIFY(QFileInfo::exists(info->manifestFile));
-    QCOMPARE(info->schemaVersion, 4);
+    QCOMPARE(info->schemaVersion, 5);
     QCOMPARE(info->sha256.size(), 64);
     QVERIFY(info->fileSizeBytes > 0);
     QCOMPARE(info->tableCounts.value(QStringLiteral("subjects")), qint64(1));
@@ -998,7 +1021,7 @@ void StorageTest::backupRestoreRoundTripAndIsolation()
     QMap<QString, qint64> checkedCounts;
     QVERIFY2(BackupService::validateBackupFile(info->backupFile, &version, &sha, &checkedCounts, &error),
              qPrintable(describe(error)));
-    QCOMPARE(version, 4);
+    QCOMPARE(version, 5);
     QCOMPARE(sha, info->sha256);
     QCOMPARE(checkedCounts, info->tableCounts);
 
@@ -1007,7 +1030,7 @@ void StorageTest::backupRestoreRoundTripAndIsolation()
     const std::optional<RestoreInfo> restored = BackupService::restoreBackup(info->backupFile, targetRoot, &error);
     QVERIFY2(restored.has_value(), qPrintable(describe(error)));
     QVERIFY(QFileInfo::exists(restored->databasePath));
-    QCOMPARE(restored->schemaVersion, 4);
+    QCOMPARE(restored->schemaVersion, 5);
     QCOMPARE(restored->sha256, info->sha256);
     QCOMPARE(restored->tableCounts, info->tableCounts);
     QVERIFY(!QFileInfo::exists(restored->databasePath + QStringLiteral(".restoring")));
@@ -1017,7 +1040,7 @@ void StorageTest::backupRestoreRoundTripAndIsolation()
     std::unique_ptr<Database> reopened = Database::open(restoredLocations, &error);
     QVERIFY2(reopened != nullptr, qPrintable(describe(error)));
     StorageRepository restoredRepo(*reopened);
-    QCOMPARE(reopened->schemaVersion(&error), 4);
+    QCOMPARE(reopened->schemaVersion(&error), 5);
     QCOMPARE(restoredRepo.alerts({}, &error).size(), 2);
     QVERIFY(restoredRepo.alerts({}, &error).first().acknowledgement.has_value());
     QSqlQuery subjectQuery(reopened->connection());
@@ -1120,7 +1143,7 @@ void StorageTest::backupRejectsTamperingAndUnsafeTargets()
     int version = 0;
     QVERIFY2(BackupService::validateBackupFile(plainCopy, &version, nullptr, nullptr, &error),
              qPrintable(describe(error)));
-    QCOMPARE(version, 4);
+    QCOMPARE(version, 5);
 
     // Tamper with the backed-up file while leaving the companion manifest intact.
     const QString tamperedDir = temp.filePath(QStringLiteral("tampered"));

@@ -20,6 +20,8 @@ namespace pulselab::ui {
  * QObject-derived PreviewPage subclasses without their own Q_OBJECT macro, so
  * they use the same build model as the existing hand-moc UI library.
  */
+class ConnectionPage;
+
 class MonitoringWorkspace final : public PreviewPage {
 public:
     MonitoringWorkspace(services::MonitoringService &monitoring,
@@ -28,6 +30,8 @@ public:
                          services::SubjectDeviceService &directory,
                          QWidget *parent = nullptr);
     ~MonitoringWorkspace() override;
+    void bindConnection(ConnectionPage &page);
+    void refreshSubjects();
     void showEvent(QShowEvent *event) override;
 
 private:
@@ -54,6 +58,9 @@ public:
                      services::SubjectDeviceService &directory,
                      QWidget *parent = nullptr);
     ~HistoryWorkspace() override;
+    void openSession(qint64 id);
+    void browseSubject(qint64 id);
+    qint64 selectedSession() const;
     void showEvent(QShowEvent *event) override;
 
 private:
@@ -67,6 +74,7 @@ public:
                     services::SubjectDeviceService &directory,
                     QWidget *parent = nullptr);
     ~ReportWorkspace() override;
+    void openSession(qint64 id);
     void showEvent(QShowEvent *event) override;
     void setOperatorLabel(const QString &label);
 

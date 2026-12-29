@@ -261,7 +261,7 @@ void DirectoryTest::serviceValidatesPersistsAndReopensDirectory()
     database = Database::open(locations, &error);
     QVERIFY2(database != nullptr, qPrintable(describe(error)));
     QVERIFY(!error.isError());
-    QCOMPARE(database->schemaVersion(&error), 4);
+    QCOMPARE(database->schemaVersion(&error), 5);
     service = std::make_unique<SubjectDeviceService>(*database);
     subjects = service->subjects();
     devices = service->devices();
@@ -290,7 +290,7 @@ void DirectoryTest::serviceValidatesPersistsAndReopensDirectory()
     QVERIFY(cleanService.devices().isEmpty());
 }
 
-void DirectoryTest::directoryPageCreatesEditsDisablesAndShowsSimulatedSource()
+void DirectoryTest::directoryPageManagesRegisteredHardware()
 {
     DirectoryTempDir temp;
     QVERIFY2(temp.isValid(), "Cannot create a disposable directory under the build tree.");
@@ -323,7 +323,7 @@ void DirectoryTest::directoryPageCreatesEditsDisablesAndShowsSimulatedSource()
     QCOMPARE(subjectCount->text(), QStringLiteral("0"));
     QCOMPARE(deviceCount->text(), QStringLiteral("0"));
     QCOMPARE(storageValue->text(), QStringLiteral("正常"));
-    QVERIFY(hasLabelText(&page, QStringLiteral("不采集真实身份证号")));
+    QVERIFY(hasLabelText(&page, QStringLiteral("请使用教学假名登记受测者，保护个人隐私。")));
     QVERIFY(hasLabelText(&page, QStringLiteral("支持 ESP32 串口")));
 
     // Invalid and duplicate UI input remains visible and never changes the count.
@@ -400,50 +400,48 @@ void DirectoryTest::directoryPageCreatesEditsDisablesAndShowsSimulatedSource()
     QTest::mouseClick(subjectToggle, Qt::LeftButton); // leave it disabled in this scenario
     QVERIFY(!service.subjects().first().isActive);
 
-    // Device forms use the same defensive path and visibly declare SIMULATED origin.
-    QTest::mouseClick(deviceSubmit, Qt::LeftButton);
-    QCOMPARE(deviceMessage->property("state").toString(), QStringLiteral("error"));
-    QVERIFY(deviceMessage->text().contains(QStringLiteral("请输入模拟设备")));
-    QCOMPARE(deviceCount->text(), QStringLiteral("0"));
-    deviceInput->setText(QStringLiteral("模拟脉搏采集器 A"));
-    QCOMPARE(widget<QLabel>(&page, "deviceNameCounter")->text(), QStringLiteral("9 / 64"));
-    QTest::mouseClick(deviceSubmit, Qt::LeftButton);
-    QCOMPARE(deviceMessage->property("state").toString(), QStringLiteral("success"));
-    QVERIFY(deviceMessage->text().contains(QStringLiteral("已登记并保存")));
+    // 实板由连接流程登记，目录中可以修改名称和启停状态。
+    QVERIFY(!deviceInput->isEnabled() && !deviceSubmit->isEnabled());
+    auto profile=service.profile(subjectId);
+    QVERIFY(profile);
+    profile->age=20;profile->gender="女";profile->note="测量备注";
+    QVERIFY(service.saveProfile(subjectId,*profile));
+    QCOMPARE(service.profile(subjectId)->note,QString("测量备注"));
+    QVERIFY(service.registerPulseDevice(1000));
+    page.refreshDirectory();
     QCOMPARE(deviceCount->text(), QStringLiteral("1"));
     const QVector<pulselab::storage::Device> devices = service.devices();
     QCOMPARE(devices.size(), 1);
-    QCOMPARE(devices.first().displayName, QStringLiteral("模拟脉搏采集器 A"));
-    QCOMPARE(devices.first().origin, QStringLiteral("SIMULATED"));
-    QVERIFY(devices.first().deviceCode.startsWith(QStringLiteral("SIM-")));
+    QCOMPARE(devices.first().displayName, QStringLiteral("ESP32 · PLS00001"));
+    QCOMPARE(devices.first().origin, QStringLiteral("REAL"));
+    QVERIFY(devices.first().deviceCode.startsWith(QStringLiteral("PLS")));
     const qint64 deviceId = devices.first().id;
-    QCOMPARE(widget<QLabel>(deviceScroll->widget(), "deviceName_1")->text(),
-             QStringLiteral("模拟脉搏采集器 A"));
+    QVERIFY(widget<QLabel>(deviceScroll->widget(), "deviceName_1")->toolTip().startsWith("ESP32 · PLS00001"));
     const QString displayedCode = widget<QLabel>(deviceScroll->widget(), "deviceCode_1")->text();
-    QVERIFY2(displayedCode.contains(QStringLiteral("SIMULATED")), qPrintable(displayedCode));
+    QVERIFY2(displayedCode.contains(QStringLiteral("PLS00001")), qPrintable(displayedCode));
     QVERIFY2(displayedCode.contains(devices.first().deviceCode), qPrintable(displayedCode));
 
     auto *deviceEdit = widget<QPushButton>(deviceScroll->widget(),
                                            qPrintable(QStringLiteral("deviceEditButton_%1").arg(deviceId)));
     QVERIFY(deviceEdit);
     QTest::mouseClick(deviceEdit, Qt::LeftButton);
-    QCOMPARE(deviceInput->text(), QStringLiteral("模拟脉搏采集器 A"));
+    QCOMPARE(deviceInput->text(), QStringLiteral("ESP32 · PLS00001"));
     QCOMPARE(deviceSubmit->text(), QStringLiteral("保存修改"));
     deviceInput->setText(QStringLiteral("教").repeated(65));
     QCOMPARE(widget<QLabel>(&page, "deviceNameCounter")->text(), QStringLiteral("65 / 64"));
     QTest::mouseClick(deviceSubmit, Qt::LeftButton);
     QCOMPARE(deviceMessage->property("state").toString(), QStringLiteral("error"));
     QVERIFY(deviceMessage->text().contains(QStringLiteral("过长")));
-    QCOMPARE(service.devices().first().displayName, QStringLiteral("模拟脉搏采集器 A"));
-    deviceInput->setText(QStringLiteral("模拟脉搏采集器 A（改）"));
+    QCOMPARE(service.devices().first().displayName, QStringLiteral("ESP32 · PLS00001"));
+    deviceInput->setText(QStringLiteral("ESP32 · PLS00001（改）"));
     QTest::mouseClick(deviceSubmit, Qt::LeftButton);
     QCOMPARE(deviceMessage->property("state").toString(), QStringLiteral("success"));
-    QCOMPARE(service.devices().first().displayName, QStringLiteral("模拟脉搏采集器 A（改）"));
+    QCOMPARE(service.devices().first().displayName, QStringLiteral("ESP32 · PLS00001（改）"));
     QCOMPARE(service.devices().first().deviceCode, devices.first().deviceCode);
-    QCOMPARE(service.devices().first().origin, QStringLiteral("SIMULATED"));
+    QCOMPARE(service.devices().first().origin, QStringLiteral("REAL"));
     auto *renamedDeviceLabel = widget<QLabel>(deviceScroll->widget(), "deviceName_1");
-    QVERIFY(renamedDeviceLabel->text().contains(QStringLiteral("模拟脉搏采集器 A（")));
-    QVERIFY(renamedDeviceLabel->toolTip().startsWith(QStringLiteral("模拟脉搏采集器 A（改）\n")));
+    QVERIFY(renamedDeviceLabel->text().contains(QStringLiteral("ESP32")));
+    QVERIFY(renamedDeviceLabel->toolTip().startsWith(QStringLiteral("ESP32 · PLS00001（改）\n")));
     auto *deviceToggle = widget<QPushButton>(deviceScroll->widget(),
                                              qPrintable(QStringLiteral("deviceToggleButton_%1").arg(deviceId)));
     QVERIFY(deviceToggle);
@@ -456,8 +454,8 @@ void DirectoryTest::directoryPageCreatesEditsDisablesAndShowsSimulatedSource()
                                        qPrintable(QStringLiteral("deviceToggleButton_%1").arg(deviceId)));
     QVERIFY(deviceToggle);
     QCOMPARE(deviceToggle->text(), QStringLiteral("启用"));
-    QVERIFY2(widget<QLabel>(deviceScroll->widget(), "deviceCode_1")->text().contains(QStringLiteral("SIMULATED")),
-             "Disabled simulated devices must keep their visible origin.");
+    QVERIFY2(widget<QLabel>(deviceScroll->widget(), "deviceCode_1")->text().contains(QStringLiteral("PLS00001")),
+             "停用设备仍应显示编号。");
 
     // Reopen the exact same database for a new page: edited names and disabled
     // state are read from the database, not kept only in widgets.
@@ -478,11 +476,11 @@ void DirectoryTest::directoryPageCreatesEditsDisablesAndShowsSimulatedSource()
     QCOMPARE(widget<QPushButton>(reopenedSubjects->widget(), "subjectToggleButton_1")->text(),
              QStringLiteral("启用"));
     auto *reopenedDeviceLabel = widget<QLabel>(reopenedDevices->widget(), "deviceName_1");
-    QVERIFY(reopenedDeviceLabel->text().contains(QStringLiteral("模拟脉搏采集器 A（")));
-    QVERIFY(reopenedDeviceLabel->toolTip().startsWith(QStringLiteral("模拟脉搏采集器 A（改）\n")));
+    QVERIFY(reopenedDeviceLabel->text().contains(QStringLiteral("ESP32")));
+    QVERIFY(reopenedDeviceLabel->toolTip().startsWith(QStringLiteral("ESP32 · PLS00001（改）\n")));
     QCOMPARE(widget<QPushButton>(reopenedDevices->widget(), "deviceToggleButton_1")->text(),
              QStringLiteral("启用"));
-    QVERIFY(widget<QLabel>(reopenedDevices->widget(), "deviceCode_1")->text().contains(QStringLiteral("SIMULATED")));
+    QVERIFY(widget<QLabel>(reopenedDevices->widget(), "deviceCode_1")->text().contains(QStringLiteral("PLS00001")));
     QVERIFY(!service.subjects().first().isActive);
     QVERIFY(!service.devices().first().isActive);
     reopened.close();

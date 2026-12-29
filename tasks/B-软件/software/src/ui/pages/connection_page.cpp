@@ -1,7 +1,9 @@
 #include "ui/pages/connection_page.h"
 
-#include "datasource/replay_source.h"
-#include "datasource/simulated_data_source.h"
+#include "services/monitoring_service.h"
+#include <QSettings>
+#include <QTimer>
+#include <QSignalBlocker>
 #include "services/acquisition_service.h"
 #include "services/subject_device_service.h"
 #include "ui/theme.h"
@@ -44,23 +46,10 @@ public:
         setAttribute(Qt::WA_TransparentForMouseEvents, true);
     }
 
-    void reset()
+    void display(const QVector<services::MonitorPoint> &points)
     {
         m_values.clear();
-        update();
-    }
-
-    void appendBatch(const QVector<int> &values, bool hadGap)
-    {
-        if (hadGap) {
-            m_values.append(-1);
-        }
-        for (int value : values) {
-            m_values.append(value);
-        }
-        if (m_values.size() > 720) {
-            m_values.erase(m_values.begin(), m_values.begin() + (m_values.size() - 720));
-        }
+        for(const auto &p:points) m_values.append(int(p.rawAdc));
         update();
     }
 
@@ -97,7 +86,7 @@ protected:
         painter.setFont(captionFont);
         painter.setPen(QColor(206, 239, 247, 158));
         painter.drawText(QRectF(16, 10, width() - 32, 18), Qt::AlignLeft | Qt::AlignVCenter,
-                         QStringLiteral("RAW ADC  ·  0–4095  ·  SIMULATED"));
+                         QStringLiteral("原始 ADC  ·  0–4095"));
 
         const QRectF plot = bounds.adjusted(16, 34, -16, -14);
         if (m_values.size() < 2) {
@@ -106,13 +95,13 @@ protected:
             painter.setFont(emptyFont);
             painter.setPen(QColor(217, 242, 248, 185));
             painter.drawText(plot, Qt::AlignCenter,
-                             QStringLiteral("等待合成样本 · 选择数据来源并开始采集"));
+                             QStringLiteral("连接设备后显示实时波形"));
             return;
         }
 
-        const qreal slotCount = qMax(1, 720);
+        const qreal slotCount = m_values.size();
         auto xFor = [&](int index) {
-            return plot.left() + plot.width() * (slotCount - 720 + index) / (slotCount - 1);
+            return plot.left() + plot.width() * index / (slotCount - 1);
         };
         auto yFor = [&](int value) {
             return plot.bottom() - plot.height() * (static_cast<qreal>(value) / 4095.0);
@@ -207,18 +196,12 @@ ConnectionPage::ConnectionPage(services::AcquisitionService &acquisition,
     buildWorkspace(acquisition, directory);
 }
 
-ConnectionPage::~ConnectionPage()
-{
-    if (m_source != nullptr) {
-        m_source->disconnect(this);
-        m_source->stop();
-    }
-}
+ConnectionPage::~ConnectionPage() = default;
 
 void ConnectionPage::buildPreviewFallback()
 {
     auto *header = new PageHeader(
-        QStringLiteral("连接与校准"),
+        QStringLiteral("设备连接与校准"),
         QStringLiteral("先确认数据来源与设备状态，完成校准后再开始采集"),
         this);
     contentLayout()->addWidget(header);
@@ -240,7 +223,7 @@ void ConnectionPage::buildPreviewFallback()
     heroLayout->addWidget(heroTitle);
     heroLayout->addSpacing(10);
     auto *heroBody = makeLabel(
-        QStringLiteral("选择模拟数据源或经授权的真实设备，\n完成连接与校准后再开始采集。"),
+        QStringLiteral("选择 USB 或蓝牙串口，\n完成连接与校准后再开始采集。"),
         QStringLiteral("heroBody"), hero);
     heroLayout->addWidget(heroBody);
     heroLayout->addStretch(1);
@@ -274,7 +257,7 @@ void ConnectionPage::buildPreviewFallback()
     calLayout->addWidget(calTitle);
     calLayout->addSpacing(6);
     auto *calBody = makeLabel(
-        QStringLiteral("校准用于确认信号链路可用。真实设备的校准条件与反馈，将在硬件要求确认后接入。"),
+        QStringLiteral("校准时请保持手指稳定，信号检查通过后再确认波形。"),
         QStringLiteral("emptyBody"), calibration);
     calBody->setWordWrap(true);
     calBody->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
@@ -288,7 +271,7 @@ void ConnectionPage::buildPreviewFallback()
                                         QColor(QStringLiteral("#C98B35")), 18, calNote),
                           Qt::AlignTop);
     auto *noteText = makeLabel(
-        QStringLiteral("模拟模式不执行真实校准；真实校准参数与通过条件待确认。"),
+        QStringLiteral("连接实板后检查波形和采样频率。"),
         QStringLiteral("warnBody"), calNote);
     noteText->setWordWrap(true);
     noteLayout->addWidget(noteText, 1);
@@ -312,7 +295,7 @@ void ConnectionPage::buildPreviewFallback()
     steps->addWidget(makeStepCard(
         this, QStringLiteral("01"), QStringLiteral("#2E6FEA"), QStringLiteral("#EAF2FF"),
         QStringLiteral("选择数据源"),
-        QStringLiteral("明确使用模拟数据还是经授权的真实设备。"),
+        QStringLiteral("核对设备编号和串口。"),
         QStringLiteral("blue")), 1);
     auto *arrow1 = new IconLabel(QStringLiteral("arrow-right"),
                                 QColor(QStringLiteral("#A7B8D0")), 18, this);
@@ -448,8 +431,8 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
                                     services::SubjectDeviceService &directory)
 {
     auto *header = new PageHeader(
-        QStringLiteral("连接与校准"),
-        QStringLiteral("保存后，在「实时脉搏监测」选择 USB 或蓝牙串口，按提示完成信号检查。"),
+        QStringLiteral("设备连接与校准"),
+        QStringLiteral("保存参数，连接 USB 或蓝牙串口，检查波形后开始记录。"),
         this, QStringLiteral("实板 50 / 100 Hz"));
     header->setObjectName(QStringLiteral("connectionHeader"));
     contentLayout()->addWidget(header);
@@ -461,6 +444,7 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
     // ---- Configuration and immutable snapshots -----------------------------
     auto *configCard = makeCard(QStringLiteral("card"), this);
     configCard->setObjectName(QStringLiteral("connectionConfigCard"));
+    configCard->setStyleSheet("QFrame#connectionConfigCard{background:white;border:1px solid #DFEBF7;border-radius:22px;}");
     auto *configLayout = new QVBoxLayout(configCard);
     configLayout->setContentsMargins(24, 18, 24, 17);
     configLayout->setSpacing(8);
@@ -483,6 +467,7 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
         QStringLiteral("实板支持 50 或 100 Hz。脉率范围用于判断读数是否可用，告警阈值在「异常告警」页设置。"),
         QStringLiteral("connSubtitle"), configCard);
     configSubtitle->setObjectName(QStringLiteral("connectionConfigSubtitle"));
+    configSubtitle->setWordWrap(true);
     configLayout->addWidget(configSubtitle);
 
     auto *form = new QGridLayout;
@@ -490,11 +475,9 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
     form->setHorizontalSpacing(14);
     form->setVerticalSpacing(8);
 
-    m_rate = makeConnectionSpin(QStringLiteral("samplingRateSpin"), 25, 250, 5,
+    m_rate = makeConnectionSpin(QStringLiteral("samplingRateSpin"), 50, 100, 50,
                                 QStringLiteral(" Hz"), configCard);
-    const bool hardwareApp=QCoreApplication::applicationName()=="PulseLabHardware";
-    if(hardwareApp){m_rate->setRange(50,100);m_rate->setSingleStep(50);}
-    m_rate->setToolTip("实板仅接受 50 Hz 或 100 Hz。");
+    m_rate->setToolTip("实板支持 50 Hz 和 100 Hz 两种采样率。");
     m_filter = makeConnectionCombo(QStringLiteral("filterMethodCombo"), configCard);
     m_filter->addItem(QStringLiteral("不使用滤波"), static_cast<int>(domain::FilterMethod::None));
     m_filter->addItem(QStringLiteral("移动平均 · 滑动均值"),
@@ -513,7 +496,7 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
     m_hrMax = makeConnectionSpin(QStringLiteral("hrMaxSpin"), 120, 240, 1,
                                  QStringLiteral(" bpm"), configCard);
     m_hrMin->setToolTip(QStringLiteral("教学用心率下限；必须比上限至少低 20 bpm。"));
-    m_hrMax->setToolTip(QStringLiteral("教学用心率上限；仅保存参数，不是测量结论。"));
+    m_hrMax->setToolTip(QStringLiteral("心率上限需比下限至少高 20 bpm。"));
     form->addWidget(makeConnectionField(QStringLiteral("采样率"), m_rate, configCard), 0, 0);
     form->addWidget(makeConnectionField(QStringLiteral("滤波方法"), m_filter, configCard), 0, 1);
     form->addWidget(makeConnectionField("滤波窗口长度", m_window, configCard), 0, 2);
@@ -584,208 +567,76 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
     configLayout->addWidget(m_snapshotInfo);
     configLayout->addStretch(1);
 
-    // ---- Source selection and session controls ------------------------------
-    auto *sourceCard = makeCard(QStringLiteral("card"), this);
-    sourceCard->setObjectName(QStringLiteral("sourceControlCard"));
-    auto *sourceLayout = new QVBoxLayout(sourceCard);
-    sourceLayout->setContentsMargins(24, 18, 24, 16);
-    sourceLayout->setSpacing(8);
-    auto *sourceHeader = new QHBoxLayout;
-    sourceHeader->setContentsMargins(0, 0, 0, 0);
-    sourceHeader->setSpacing(8);
-    sourceHeader->addWidget(makeIconTile(QStringLiteral("activity"), QStringLiteral("#159DAE"),
-                                         QStringLiteral("#E1F7FA"), 34, 10, sourceCard));
-    sourceHeader->addWidget(makeLabel(QStringLiteral("模拟数据源与会话"), QStringLiteral("cardTitle"),
-                                      sourceCard));
-    sourceHeader->addStretch();
-    sourceHeader->addWidget(makePill(QStringLiteral("SIMULATED · 仅合成"), QStringLiteral("cyan"),
-                                     sourceCard));
-    sourceLayout->addLayout(sourceHeader);
-    auto *sourceSubtitle = makeLabel(
-        QStringLiteral("固定种子生成原始 ADC 整数；回放保留合成属性，不伪装成真实设备。"),
-        QStringLiteral("connSubtitle"), sourceCard);
-    sourceSubtitle->setObjectName(QStringLiteral("sourceSubtitle"));
-    sourceLayout->addWidget(sourceSubtitle);
-
-    auto *sourceGrid = new QGridLayout;
-    sourceGrid->setContentsMargins(0, 4, 0, 0);
-    sourceGrid->setHorizontalSpacing(14);
-    sourceGrid->setVerticalSpacing(8);
-    m_sourceMode = makeConnectionCombo(QStringLiteral("sourceModeCombo"), sourceCard);
-    m_sourceMode->addItem(QStringLiteral("实时模拟生成"), QStringLiteral("GENERATED"));
-    m_sourceMode->addItem(QStringLiteral("合成数据回放"), QStringLiteral("REPLAY"));
-    m_sourceMode->setToolTip(QStringLiteral("此区仅做模拟验证，真实串口从监测页进入。"));
-    sourceGrid->addWidget(makeConnectionField(QStringLiteral("数据来源"), m_sourceMode, sourceCard),
-                          0, 0);
-
-    auto *optionsField = new QWidget(sourceCard);
-    optionsField->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    auto *optionsOuter = new QVBoxLayout(optionsField);
-    optionsOuter->setContentsMargins(0, 0, 0, 0);
-    optionsOuter->setSpacing(4);
-    optionsOuter->addWidget(makeLabel(QStringLiteral("模拟场景 / 回放样例"),
-                                      QStringLiteral("connFieldLabel"), optionsField));
-    m_sourceOptions = new QStackedWidget(optionsField);
-    m_sourceOptions->setObjectName(QStringLiteral("sourceOptionsStack"));
-    m_sourceOptions->setFixedHeight(40);
-    auto *scenarioPage = new QWidget(m_sourceOptions);
-    auto *scenarioLayout = new QHBoxLayout(scenarioPage);
-    scenarioLayout->setContentsMargins(0, 0, 0, 0);
-    m_scenario = makeConnectionCombo(QStringLiteral("sourceScenarioCombo"), scenarioPage);
-    m_scenario->addItem(QStringLiteral("正常脉搏 · 静息"), QStringLiteral("NORMAL_REST"));
-    m_scenario->addItem(QStringLiteral("正常脉搏 · 较快"), QStringLiteral("NORMAL_FAST"));
-    m_scenario->addItem(QStringLiteral("接触不良 · 幅值波动"), QStringLiteral("POOR_CONTACT"));
-    m_scenario->addItem(QStringLiteral("有噪脉搏 · 高频扰动"), QStringLiteral("NOISY"));
-    m_scenario->addItem(QStringLiteral("无信号 · 低幅底噪"), QStringLiteral("NO_SIGNAL"));
-    m_scenario->addItem(QStringLiteral("缺段 · 按批次报告空洞"), QStringLiteral("DROPOUTS"));
-    scenarioLayout->addWidget(m_scenario);
-    m_sourceOptions->addWidget(scenarioPage);
-
-    auto *replayPage = new QWidget(m_sourceOptions);
-    auto *replayLayout = new QHBoxLayout(replayPage);
-    replayLayout->setContentsMargins(0, 0, 0, 0);
-    replayLayout->setSpacing(6);
-    m_replay = makeConnectionCombo(QStringLiteral("sourceReplayCombo"), replayPage);
-    m_replay->addItem(QStringLiteral("正常静息 · 100 Hz · 5 秒"),
-                      QStringLiteral(":/replays/synthetic_rest_100hz.plr.json"));
-    m_replay->addItem(QStringLiteral("接触波动 · 50 Hz · 4 秒"),
-                      QStringLiteral(":/replays/synthetic_irregular_50hz.plr.json"));
-    replayLayout->addWidget(m_replay, 1);
-    m_chooseReplay = makeConnectionButton(QStringLiteral("选择文件…"),
-                                          QStringLiteral("secondary"), QString(),
-                                          QStringLiteral("chooseReplayButton"), replayPage);
-    m_chooseReplay->setFixedHeight(40);
-    replayLayout->addWidget(m_chooseReplay);
-    m_sourceOptions->addWidget(replayPage);
-    optionsOuter->addWidget(m_sourceOptions);
-    sourceGrid->addWidget(optionsField, 0, 1);
-
-    m_seed = makeConnectionSpin(QStringLiteral("simulationSeedSpin"), 1, 2147483647, 1,
-                                QString(), sourceCard);
-    m_seed->setValue(20261225);
-    m_seed->setToolTip(QStringLiteral("固定种子让相同场景、采样率、起点的原始样本可重复。"));
-    sourceGrid->addWidget(makeConnectionField(
-                              QStringLiteral("模拟种子（仅实时模拟生成）"), m_seed, sourceCard),
-                          1, 0);
-    auto *directoryHint = new QWidget(sourceCard);
-    auto *directoryLayout = new QVBoxLayout(directoryHint);
-    directoryLayout->setContentsMargins(0, 0, 0, 0);
-    directoryLayout->setSpacing(4);
-    directoryLayout->addWidget(makeLabel(QStringLiteral("设备目录 · 只读"),
-                                         QStringLiteral("connFieldLabel"), directoryHint));
-    qint64 registered = 0;
-    for (const auto &device : directory.devices()) {
-        if (device.origin == QStringLiteral("SIMULATED") && device.isActive) {
-            ++registered;
+    columns->addWidget(configCard, 6);
+    auto *panel=makeCard("card",this);
+    columns->addWidget(panel,5);
+    auto *body=new QVBoxLayout(panel);
+    body->setContentsMargins(20,18,20,18);
+    body->setSpacing(10);
+    body->addWidget(makeLabel("ESP32  ·  设备连接","cardTitle",panel));
+    auto *ports=new QHBoxLayout;
+    m_port=makeConnectionCombo("connectionPort",panel);
+    m_port->setEditable(true);
+    auto *refresh=makeButton("刷新串口","secondary",{},panel);
+    refresh->setObjectName("refreshHardwarePorts");
+    ports->addWidget(m_port,1);
+    ports->addWidget(refresh);
+    body->addLayout(ports);
+    auto scan=[this]{
+        const QString current=m_port->currentText();
+        QSettings ports("HKEY_LOCAL_MACHINE\\HARDWARE\\DEVICEMAP\\SERIALCOMM",QSettings::NativeFormat);
+        QStringList names;
+        for(const auto &key:ports.allKeys()){
+            const auto value=ports.value(key).toString();
+            if(value.startsWith("COM",Qt::CaseInsensitive)) names<<value.toUpper();
         }
-    }
-    auto *directoryText = makeLabel(
-        QStringLiteral("已登记活动模拟设备 %1 台 · 本页不打开串口").arg(registered),
-        QStringLiteral("connReadonly"), directoryHint);
-    directoryText->setObjectName(QStringLiteral("sourceDirectoryHint"));
-    directoryText->setMinimumHeight(40);
-    directoryLayout->addWidget(directoryText);
-    sourceGrid->addWidget(directoryHint, 1, 1);
-    sourceLayout->addLayout(sourceGrid);
-
-    auto *sourceActions = new QHBoxLayout;
-    sourceActions->setContentsMargins(0, 2, 0, 0);
-    sourceActions->setSpacing(10);
-    m_startButton = makeConnectionButton(QStringLiteral("开始采集"),
-                                         QStringLiteral("primary"), QStringLiteral("play"),
-                                         QStringLiteral("sourceStartButton"), sourceCard);
-    m_startButton->setMinimumWidth(130);
-    m_pauseButton = makeConnectionButton(QStringLiteral("暂停"),
-                                         QStringLiteral("secondary"), QString(),
-                                         QStringLiteral("sourcePauseButton"), sourceCard);
-    m_pauseButton->setMinimumWidth(84);
-    m_stopButton = makeConnectionButton(QStringLiteral("停止"),
-                                        QStringLiteral("warm"), QString(),
-                                        QStringLiteral("sourceStopButton"), sourceCard);
-    m_stopButton->setMinimumWidth(84);
-    sourceActions->addWidget(m_startButton);
-    sourceActions->addWidget(m_pauseButton);
-    sourceActions->addWidget(m_stopButton);
-    sourceActions->addStretch();
-    sourceActions->addWidget(makeLabel(QStringLiteral("会话仅保留在本次运行 · 不写入原始样本"),
-                                       QStringLiteral("connActionsHint"), sourceCard));
-    sourceLayout->addLayout(sourceActions);
-    auto *hardwarePending = makeLabel(
-        QStringLiteral("真实串口与硬件校准：保存配置后前往「实时脉搏监测」"),
-        QStringLiteral("hardwarePending"), sourceCard);
-    hardwarePending->setObjectName(QStringLiteral("hardwarePendingLabel"));
-    hardwarePending->setAlignment(Qt::AlignCenter);
-    sourceLayout->addWidget(hardwarePending);
-    sourceLayout->addStretch(1);
-
-    columns->addWidget(configCard, 1);
-    auto *rightColumn = new QVBoxLayout;
-    rightColumn->setContentsMargins(0, 0, 0, 0);
-    rightColumn->setSpacing(12);
-    rightColumn->addWidget(sourceCard, 0);
-
-    // ---- Live synthetic sample monitor --------------------------------------
-    auto *monitor = new QFrame(this);
-    monitor->setObjectName(QStringLiteral("sourceMonitor"));
-    monitor->setFrameShape(QFrame::NoFrame);
-    monitor->setAttribute(Qt::WA_StyledBackground, true);
-    monitor->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    auto *monitorLayout = new QVBoxLayout(monitor);
-    monitorLayout->setContentsMargins(18, 13, 18, 13);
-    monitorLayout->setSpacing(4);
-    auto *monitorTop = new QHBoxLayout;
-    monitorTop->setContentsMargins(0, 0, 0, 0);
-    monitorTop->setSpacing(8);
-    monitorTop->addWidget(makeLabel(QStringLiteral("合成采样监视"),
-                                    QStringLiteral("monitorTitle"), monitor));
-    monitorTop->addWidget(makePill(QStringLiteral("RAW ADC · SIMULATED"), QStringLiteral("darkGlass"),
-                                   monitor));
-    monitorTop->addStretch();
-    m_monitorState = makeLabel(QStringLiteral("待开始"), QStringLiteral("monitorState"), monitor);
-    m_monitorState->setObjectName(QStringLiteral("sourceStateLabel"));
-    m_monitorState->setProperty("state", QStringLiteral("idle"));
-    monitorTop->addWidget(m_monitorState);
-    monitorLayout->addLayout(monitorTop);
-    auto *monitorSub = makeLabel(
-        QStringLiteral("只展示已生成的原始整数；本页不执行滤波/心率算法，也不作医疗判断。"),
-        QStringLiteral("monitorSub"), monitor);
-    monitorLayout->addWidget(monitorSub);
-    m_scope = new SourceScope(monitor);
-    monitorLayout->addWidget(m_scope, 1);
-    m_sourceIdentity = makeLabel(QStringLiteral("来源 —   ·   配置快照 尚未固化"),
-                                 QStringLiteral("monitorMeta"), monitor);
-    m_sourceIdentity->setObjectName(QStringLiteral("sourceIdentityLabel"));
-    monitorLayout->addWidget(m_sourceIdentity);
-    auto *metrics = new QHBoxLayout;
-    metrics->setContentsMargins(0, 2, 0, 0);
-    metrics->setSpacing(0);
-    auto addMetric = [&](const QString &caption, const QString &objectName, QLabel *&value) {
-        auto *cell = new QWidget(monitor);
-        auto *cellLayout = new QVBoxLayout(cell);
-        cellLayout->setContentsMargins(0, 0, 0, 0);
-        cellLayout->setSpacing(1);
-        cellLayout->addWidget(makeLabel(caption, QStringLiteral("monitorCaption"), cell));
-        value = makeLabel(QStringLiteral("—"), QStringLiteral("monitorValue"), cell);
-        value->setObjectName(objectName);
-        cellLayout->addWidget(value);
-        metrics->addWidget(cell, 1);
+        names.removeDuplicates();
+        names.sort();
+        QSignalBlocker block(m_port);
+        m_port->clear();
+        m_port->addItems(names);
+        m_port->setCurrentText(current.isEmpty()?"COM5":current);
+        m_port->setToolTip(names.isEmpty()?"未发现串口，可输入端口号":"系统串口："+names.join("、"));
     };
-    addMetric(QStringLiteral("原始样本（累计）"), QStringLiteral("sourceSamplesLabel"), m_samplesValue);
-    addMetric(QStringLiteral("当前采样率"), QStringLiteral("sourceRateLabel"), m_rateValue);
-    addMetric(QStringLiteral("报告缺段"), QStringLiteral("sourceGapsLabel"), m_gapsValue);
-    addMetric(QStringLiteral("会话固化快照"), QStringLiteral("sourceFrozenVersionLabel"), m_versionValue);
-    monitorLayout->addLayout(metrics);
-    rightColumn->addWidget(monitor, 1);
-    // 离线回放独立于实板配置页，保留原测试工具。
-    auto *diagnostics=new QDialog(this);
-    diagnostics->setWindowTitle("离线回放与模拟测试");
-    diagnostics->setObjectName("offlineDiagnostics");
-    diagnostics->resize(760,840);
-    diagnostics->setLayout(rightColumn);
-    auto *shortcut=new QShortcut(QKeySequence(Qt::Key_F8),this);
-    shortcut->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(shortcut,&QShortcut::activated,diagnostics,&QDialog::show);
-    connect(diagnostics,&QDialog::finished,this,[this]{stopSession();});
+    connect(refresh,&QPushButton::clicked,this,scan);
+    scan();
+    body->addWidget(makeLabel("USB 常用 COM5  ·  蓝牙常用 COM7  ·  115200 bps","muted",panel));
+    auto *buttons=new QHBoxLayout;
+    m_preview=makeButton("连接并预览","primary","play",panel);
+    m_preview->setObjectName("connectPreview");
+    m_disconnect=makeButton("断开连接","secondary",{},panel);
+    buttons->addWidget(m_preview);
+    buttons->addWidget(m_disconnect);
+    body->addLayout(buttons);
+    m_status=makeLabel("等待连接","bodyDark",panel);
+    m_status->setWordWrap(true);
+    body->addWidget(m_status);
+    m_scope=new SourceScope(panel);
+    body->addWidget(m_scope,1);
+    for(auto *button:{m_preview,m_disconnect})button->setStyleSheet("QPushButton:disabled{background:#EDF1F6;color:#7889A0;border:1px solid #D8E0EB;}");
+    m_metrics=makeLabel("等待采样","muted",panel);
+    m_metrics->setWordWrap(true);
+    body->addWidget(m_metrics);
+    auto *record=new QHBoxLayout;
+    m_subject=makeConnectionCombo("connectionSubject",panel);
+    m_subject->setPlaceholderText("请先登记受测者");
+    m_duration=makeConnectionSpin("connectionDuration",0,86400,1," 秒",panel);
+    m_duration->setSpecialValueText("连续记录");
+    record->addWidget(makeConnectionField("受测者",m_subject,panel),3);
+    record->addWidget(makeConnectionField("记录时长",m_duration,panel),2);
+    body->addLayout(record);
+    auto *actions=new QHBoxLayout;
+    m_record=makeButton("开始校准","primary",{},panel);
+    m_record->setObjectName("connectionCalibrate");
+    m_record->setStyleSheet(m_preview->styleSheet());
+    auto *go=makeButton("进入实时监测","secondary",{},panel);
+    go->setObjectName("openMonitoring");
+    actions->addWidget(m_record);
+    actions->addWidget(go);
+    body->addLayout(actions);
+    for(auto *b:{m_preview,m_record,m_disconnect}) b->setEnabled(false);
+    theme::addShadow(panel,34,9,20);
+    theme::addShadow(configCard,34,9,20);
     contentLayout()->addLayout(columns, 1);
 
     auto *noticeCard = makeCard(QStringLiteral("softBlueCard"), this);
@@ -829,21 +680,16 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
         m_loading = false;
         updateDirtyState();
     });
-    connect(m_sourceMode, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
-        updateSourceControls(m_source != nullptr && m_source->state() != datasource::SourceState::Stopped
-                             && m_source->state() != datasource::SourceState::Finished
-                             && m_source->state() != datasource::SourceState::Error);
-    });
-    connect(m_defaultsButton, &QPushButton::clicked, this, [this,hardwareApp] {
+    connect(m_defaultsButton, &QPushButton::clicked, this, [this] {
         auto cfg=domain::defaultAcquisitionConfig();
-        if(hardwareApp){cfg.hrWindowMs=6000;cfg.filterWindowSamples=7;}
+        cfg.hrWindowMs=6000;cfg.filterWindowSamples=7;
         applyConfigToEditors(cfg);
         updateDirtyState();
     });
     connect(m_saveButton, &QPushButton::clicked, this, [this] {
         const auto config = configFromEditors();
-        if(QCoreApplication::applicationName()=="PulseLabHardware" && config.samplingRateHz!=50 && config.samplingRateHz!=100){
-            m_configMessage->setText("实板采样率只能为 50 或 100 Hz。");return;
+        if(config.samplingRateHz!=50 && config.samplingRateHz!=100){
+            m_configMessage->setText("请将实板采样率设为 50 或 100 Hz。");return;
         }
         const auto result = m_acquisition->saveConfig(config);
         if (!result.ok) {
@@ -854,10 +700,6 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
         m_loaded = services::LoadedAcquisitionConfig{config, result.snapshot};
         refreshSavedState(QStringLiteral("已保存 v%1").arg(result.snapshot.versionNo));
     });
-    connect(m_chooseReplay, &QPushButton::clicked, this, &ConnectionPage::chooseReplayFile);
-    connect(m_startButton, &QPushButton::clicked, this, &ConnectionPage::startSession);
-    connect(m_pauseButton, &QPushButton::clicked, this, &ConnectionPage::pauseOrResumeSession);
-    connect(m_stopButton, &QPushButton::clicked, this, &ConnectionPage::stopSession);
     connect(m_saveButton, &QPushButton::clicked, this, &ConnectionPage::updateNotice);
 
     // ---- Initial state from persisted snapshot --------------------------------
@@ -876,7 +718,6 @@ void ConnectionPage::buildWorkspace(services::AcquisitionService &acquisition,
             : error);
         m_snapshotInfo->setText(QStringLiteral("尚无快照可固化；开始采集前请先保存配置。"));
         m_dirty = true;
-        updateSourceControls(false);
         updateNotice();
     }
 }
@@ -930,14 +771,11 @@ void ConnectionPage::refreshSavedState(const QString &prefix)
     const QString savedAt = QDateTime::fromMSecsSinceEpoch(snapshot.createdAtUtcMs, QTimeZone::UTC)
                                 .toLocalTime()
                                 .toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-    m_snapshotInfo->setText(QStringLiteral("最新快照 v%1 · 固化于 %2 · 存储层保留只读历史")
+    m_snapshotInfo->setText(QStringLiteral("最新配置 v%1 · 保存于 %2")
                                 .arg(snapshot.versionNo)
                                 .arg(savedAt));
     m_dirty = !sameConfig(configFromEditors(), m_loaded->config);
 
-    const bool hasSession = m_source != nullptr
-        && (m_source->state() == datasource::SourceState::Running
-            || m_source->state() == datasource::SourceState::Paused);
     if (!prefix.isEmpty()) {
         setDynamicProperty(m_configMessage, "state", QStringLiteral("success"));
         m_configMessage->setText(QStringLiteral("%1 · 下一次开始采集将固化新快照").arg(prefix));
@@ -946,7 +784,6 @@ void ConnectionPage::refreshSavedState(const QString &prefix)
         m_configMessage->setText(QStringLiteral("已从本机恢复最新快照 v%1；修改后需保存才会生成新版本。")
                                      .arg(snapshot.versionNo));
     }
-    updateSourceControls(hasSession);
     updateNotice();
 }
 
@@ -970,10 +807,6 @@ void ConnectionPage::updateDirtyState()
         m_configMessage->setText(QStringLiteral("有未保存修改 · 仍将使用已保存 v%1，保存后才形成新版本。")
                                      .arg(m_loaded->snapshot.versionNo));
     }
-    const bool hasSession = m_source != nullptr
-        && (m_source->state() == datasource::SourceState::Running
-            || m_source->state() == datasource::SourceState::Paused);
-    updateSourceControls(hasSession);
     updateNotice();
 }
 
@@ -992,287 +825,62 @@ void ConnectionPage::updateNotice()
     if (!m_notice) {
         return;
     }
-    const bool active = m_source != nullptr
-        && (m_source->state() == datasource::SourceState::Running
-            || m_source->state() == datasource::SourceState::Paused);
-    if (active && m_frozen) {
-        QString text = QStringLiteral("本会话已固化配置快照 v%1（采样率 %2 Hz）。")
-                           .arg(m_frozen->versionNo)
-                           .arg(m_frozen->config.samplingRateHz);
-        if (m_loaded && m_loaded->snapshot.versionNo != m_frozen->versionNo) {
-            text += QStringLiteral(" 最新已保存 v%1 仅用于下一次会话，不会重释已采集批次。")
-                        .arg(m_loaded->snapshot.versionNo);
-        } else {
-            text += QStringLiteral(" 修改并保存只新增版本，不改变本次会话。");
-        }
-        m_notice->setText(text);
-    } else if (m_loaded) {
-        if (m_dirty) {
-            m_notice->setText(QStringLiteral("当前有未保存的修改 · 开始采集时使用已保存快照 v%1，不使用未保存的输入。")
-                                  .arg(m_loaded->snapshot.versionNo));
-        } else {
-            m_notice->setText(QStringLiteral("配置已保存为 v%1 · 开始采集时会固化此版本；后续新增版本不影响已开始会话。")
-                                  .arg(m_loaded->snapshot.versionNo));
-        }
-    } else {
-        m_notice->setText(QStringLiteral("尚无已保存快照 · 请先确认并保存配置，才能开始采集。"));
-    }
-    setDynamicProperty(m_notice, "state", QStringLiteral("normal"));
+    m_notice->setText(m_dirty ? "请先保存采集参数，再连接设备。" : "预览和记录共用当前串口。确认波形后开始记录。");
 }
 
-void ConnectionPage::updateSourceControls(bool sessionActive)
+void ConnectionPage::bindMonitor(services::MonitoringService &monitor, QComboBox &port,
+    QComboBox &subject, QSpinBox &duration, QComboBox &mode,
+    QPushButton &start, QPushButton &stop, QLabel &message)
 {
-    if (!m_sourceMode || !m_sourceOptions || !m_startButton) {
-        return;
-    }
-    const bool replay = m_sourceMode->currentData().toString() == QStringLiteral("REPLAY");
-    m_sourceMode->setEnabled(!sessionActive);
-    m_sourceOptions->setEnabled(!sessionActive);
-    m_sourceOptions->setCurrentIndex(replay ? 1 : 0);
-    m_seed->setEnabled(!sessionActive && !replay);
-    m_chooseReplay->setEnabled(!sessionActive && replay);
-    m_startButton->setEnabled(!sessionActive && m_loaded.has_value());
-
-    const auto state = m_source != nullptr ? m_source->state() : datasource::SourceState::Stopped;
-    const bool canToggle = sessionActive
-        && (state == datasource::SourceState::Running
-            || state == datasource::SourceState::Paused);
-    m_pauseButton->setEnabled(canToggle);
-    m_stopButton->setEnabled(canToggle);
-    m_pauseButton->setText(state == datasource::SourceState::Paused
-                               ? QStringLiteral("继续")
-                               : QStringLiteral("暂停"));
-}
-
-void ConnectionPage::discardSource()
-{
-    if (m_source == nullptr) {
-        return;
-    }
-    m_source->disconnect(this);
-    m_source->stop();
-    delete m_source;
-    m_source = nullptr;
-}
-
-void ConnectionPage::chooseReplayFile()
-{
-    if (!m_acquisition || !m_replay) {
-        return;
-    }
-    const QString path = QFileDialog::getOpenFileName(
-        this,
-        QStringLiteral("选择合成回放文件（仅 SIMULATED）"),
-        QCoreApplication::applicationDirPath(),
-        QStringLiteral("PulseLab 合成回放 (*.plr.json *.json);;所有文件 (*)"));
-    if (path.isEmpty()) {
-        return;
-    }
-    QString error;
-    auto parsed = datasource::ReplaySource::fromFile(path, &error, this);
-    if (!parsed) {
-        setDynamicProperty(m_notice, "state", QStringLiteral("error"));
-        m_notice->setText(QStringLiteral("无法使用该回放文件：%1").arg(error));
-        return;
-    }
-    const QFileInfo info(path);
-    const QString absolutePath = info.absoluteFilePath();
-    int index = m_replay->findData(absolutePath);
-    if (index < 0) {
-        m_replay->addItem(QStringLiteral("%1 · 本地合成").arg(info.fileName()), absolutePath);
-        index = m_replay->count() - 1;
-    }
-    m_replay->setCurrentIndex(index);
-    const int modeIndex = m_sourceMode->findData(QStringLiteral("REPLAY"));
-    if (modeIndex >= 0) {
-        m_sourceMode->setCurrentIndex(modeIndex);
-    }
-    updateSourceControls(false);
-    setDynamicProperty(m_notice, "state", QStringLiteral("normal"));
-    m_notice->setText(QStringLiteral("已选择本地合成回放 · %1 · %2 个原始样本；需匹配当前已保存采样率。")
-                          .arg(info.fileName())
-                          .arg(parsed->totalSamples()));
-}
-
-void ConnectionPage::startSession()
-{
-    if (!m_acquisition || !m_sourceMode) {
-        return;
-    }
-    QString error;
-    const auto latest = m_acquisition->latestConfig(&error);
-    if (!latest) {
-        setDynamicProperty(m_notice, "state", QStringLiteral("error"));
-        m_notice->setText(error.isEmpty()
-                              ? QStringLiteral("尚未读取到已保存配置，请先保存快照。")
-                              : error);
-        return;
-    }
-    if (!m_loaded || !sameConfig(m_loaded->config, latest->config)
-        || m_loaded->snapshot.versionNo != latest->snapshot.versionNo) {
-        m_loaded = latest;
-        refreshSavedState();
-    }
-    const auto frozen = services::AcquisitionService::freeze(*latest, &error);
-    if (!frozen) {
-        setDynamicProperty(m_notice, "state", QStringLiteral("error"));
-        m_notice->setText(error);
-        return;
-    }
-
-    datasource::DataSource *newSource = nullptr;
-    const bool generated = m_sourceMode->currentData().toString() == QStringLiteral("GENERATED");
-    if (generated) {
-        datasource::SimulationOptions options;
-        options.samplingRateHz = latest->config.samplingRateHz;
-        options.seed = static_cast<quint64>(m_seed->value());
-        const QString wantedScenario = m_scenario->currentData().toString();
-        for (const auto scenario : datasource::allScenarios()) {
-            if (datasource::scenarioKey(scenario) == wantedScenario) {
-                options.scenario = scenario;
-                break;
-            }
-        }
-        options.startUtcMs = 0;
-        newSource = new datasource::SimulatedDataSource(options, this);
-    } else {
-        const QString path = m_replay->currentData().toString();
-        if (path.isEmpty()) {
-            setDynamicProperty(m_notice, "state", QStringLiteral("error"));
-            m_notice->setText(QStringLiteral("请选择一个合成回放样例或本地文件。"));
-            return;
-        }
-        auto replay = datasource::ReplaySource::fromFile(path, &error, this);
-        if (!replay) {
-            setDynamicProperty(m_notice, "state", QStringLiteral("error"));
-            m_notice->setText(QStringLiteral("无法开始回放：%1").arg(error));
-            return;
-        }
-        if (replay->samplingRateHz() != latest->config.samplingRateHz) {
-            setDynamicProperty(m_notice, "state", QStringLiteral("error"));
-            m_notice->setText(QStringLiteral("回放采样率 %1 Hz 与已保存配置 %2 Hz 不一致；请选择匹配的样例或保存相应配置。")
-                                  .arg(replay->samplingRateHz())
-                                  .arg(latest->config.samplingRateHz));
-            return;
-        }
-        newSource = replay.release();
-    }
-
-    discardSource();
-    m_source = newSource;
-    m_frozen = frozen;
-    m_receivedSamples = 0;
-    m_receivedGaps = 0;
-    m_batches = 0;
-    m_scope->reset();
-    m_samplesValue->setText(QStringLiteral("0"));
-    m_rateValue->setText(QStringLiteral("%1 Hz").arg(latest->config.samplingRateHz));
-    m_gapsValue->setText(QStringLiteral("0"));
-    m_versionValue->setText(QStringLiteral("v%1").arg(m_frozen->versionNo));
-    m_sourceIdentity->setText(
-        QStringLiteral("来源 %1 / %2 · 固化快照 v%3")
-            .arg(m_source->origin(), m_source->inputMode())
-            .arg(m_frozen->versionNo));
-    m_sourceIdentity->setToolTip(m_source->sourceLabel());
-
-    connect(m_source, &datasource::DataSource::batchGenerated, this,
-            [this](const datasource::DataBatch &batch) {
-        if (m_source == nullptr || !batch.synthetic
-            || batch.origin != QStringLiteral("SIMULATED")) {
-            return;
-        }
-        ++m_batches;
-        m_receivedSamples += static_cast<qint64>(batch.samples.size());
-        m_receivedGaps += static_cast<qint64>(batch.gaps.size());
-        QVector<int> rawValues;
-        rawValues.reserve(batch.samples.size());
-        for (const auto &sample : batch.samples) {
-            rawValues.append(static_cast<int>(sample.rawAdc));
-        }
-        m_scope->appendBatch(rawValues, !batch.gaps.isEmpty());
-        m_samplesValue->setText(QString::number(m_receivedSamples));
-        m_rateValue->setText(QStringLiteral("%1 Hz").arg(batch.samplingRateHz));
-        m_gapsValue->setText(QString::number(m_receivedGaps));
+    // 两页共用监测页的启动校验、设备登记和采集线程。
+    connect(m_port,&QComboBox::currentTextChanged,&port,&QComboBox::setCurrentText);
+    connect(&port,&QComboBox::currentTextChanged,m_port,&QComboBox::setCurrentText);
+    connect(m_duration,&QSpinBox::valueChanged,&duration,&QSpinBox::setValue);
+    connect(&duration,&QSpinBox::valueChanged,m_duration,&QSpinBox::setValue);
+    m_duration->setValue(duration.value());
+    m_subject->setModel(subject.model());
+    connect(m_subject,&QComboBox::activated,&subject,&QComboBox::setCurrentIndex);
+    connect(m_disconnect,&QPushButton::clicked,&stop,&QPushButton::click);
+    connect(m_preview,&QPushButton::clicked,this,[&mode,&start]{
+        mode.setCurrentIndex(mode.findData("PREVIEW"));
+        start.click();
     });
-    connect(m_source, &datasource::DataSource::stateChanged, this,
-            [this](datasource::SourceState state, const QString &reason) {
-        handleSourceState(state, reason);
-    });
-    connect(m_source, &datasource::DataSource::sourceError, this,
-            [this](const QString &message) {
-        m_monitorState->setText(QStringLiteral("错误"));
-        setDynamicProperty(m_monitorState, "state", QStringLiteral("error"));
-        setDynamicProperty(m_notice, "state", QStringLiteral("error"));
-        m_notice->setText(QStringLiteral("数据源错误：%1").arg(message));
-    });
-    updateSourceControls(true);
-    m_monitorState->setText(generated ? QStringLiteral("准备中") : QStringLiteral("准备回放"));
-    setDynamicProperty(m_monitorState, "state", QStringLiteral("idle"));
-    if (!m_source->start()) {
-        if (m_source->state() != datasource::SourceState::Error) {
-            handleSourceState(datasource::SourceState::Error,
-                              QStringLiteral("数据源未能启动"));
+    connect(m_record,&QPushButton::clicked,this,[&mode,&start,&monitor]{
+        if(monitor.snapshot().state!="REVIEW"){
+            mode.setCurrentIndex(mode.findData("MEASURE"));
         }
-    }
-}
-
-void ConnectionPage::pauseOrResumeSession()
-{
-    if (m_source == nullptr) {
-        return;
-    }
-    if (m_source->state() == datasource::SourceState::Running) {
-        m_source->pause();
-    } else if (m_source->state() == datasource::SourceState::Paused) {
-        m_source->resume();
-    }
-}
-
-void ConnectionPage::stopSession()
-{
-    if (m_source != nullptr) {
-        m_source->stop();
-    }
-}
-
-void ConnectionPage::handleSourceState(datasource::SourceState state, const QString &reason)
-{
-    QString label;
-    QString property;
-    switch (state) {
-    case datasource::SourceState::Stopped:
-        label = QStringLiteral("已停止");
-        property = QStringLiteral("idle");
-        break;
-    case datasource::SourceState::Running:
-        label = m_source != nullptr && m_source->inputMode() == QStringLiteral("REPLAY")
-            ? QStringLiteral("回放中")
-            : QStringLiteral("采集中");
-        property = QStringLiteral("running");
-        break;
-    case datasource::SourceState::Paused:
-        label = QStringLiteral("已暂停");
-        property = QStringLiteral("paused");
-        break;
-    case datasource::SourceState::Finished:
-        label = QStringLiteral("回放完成");
-        property = QStringLiteral("finished");
-        break;
-    case datasource::SourceState::Error:
-        label = QStringLiteral("错误");
-        property = QStringLiteral("error");
-        break;
-    }
-    m_monitorState->setText(label);
-    setDynamicProperty(m_monitorState, "state", property);
-    if (state == datasource::SourceState::Error) {
-        setDynamicProperty(m_notice, "state", QStringLiteral("error"));
-        m_notice->setText(QStringLiteral("数据源错误：%1").arg(reason));
-    } else {
-        updateNotice();
-    }
-    updateSourceControls(state == datasource::SourceState::Running
-                         || state == datasource::SourceState::Paused);
+        start.click();
+    });
+    auto *timer=new QTimer(this);
+    connect(timer,&QTimer::timeout,this,[this,&monitor,&subject,&message,&stop,&start]{
+        if(!isVisible()) return;
+        const auto snap=monitor.snapshot();
+        const bool busy=monitor.monitoringActive() || monitor.isRunning();
+        const bool review=snap.state=="REVIEW";
+        const bool edit=!busy || snap.state=="PREVIEW";
+        {
+            QSignalBlocker guard(m_subject);
+            m_subject->setCurrentIndex(subject.currentIndex());
+        }
+        findChild<QFrame*>("connectionConfigCard")->setEnabled(!busy);
+        m_port->setEnabled(!busy);
+        findChild<QPushButton*>("refreshHardwarePorts")->setEnabled(!busy);
+        m_duration->setEnabled(edit);
+        m_subject->setEnabled(edit);
+        m_preview->setEnabled(!busy && !m_dirty && m_loaded.has_value());
+        m_disconnect->setEnabled(stop.isEnabled());
+        m_disconnect->setText(snap.sessionId>0 && busy?"结束记录":review || snap.state=="CHECKING"?"取消校准":"断开连接");
+        m_record->setText(review?"确认并采集":snap.state=="CHECKING"?"校准中…":"开始校准");
+        m_record->setEnabled(review ? start.isEnabled() : edit && (!m_dirty || busy) && subject.currentIndex()>=0);
+        m_scope->display(snap.recentPoints);
+        m_status->setText(busy ? snap.deviceName+"  ·  "+snap.message : message.text());
+        const auto rate=snap.measuredHz>0?QString::number(snap.measuredHz,'f',1):QString("—");
+        m_metrics->setText(QString("采样率 %1 Hz  ·  峰峰值 %2 ADC  ·  缺口 %3 处\n%4")
+            .arg(rate,snap.adcMin<0?QString("—"):QString::number(snap.adcMax-snap.adcMin))
+            .arg(snap.gapsDetected).arg(review?"检查通过，请核对波形":snap.state=="CHECKING"?QString("正在检查 %1 / %2 点").arg(snap.collected).arg(snap.windowSamples):
+                snap.recentPoints.isEmpty()?snap.qualityMessage:QString("ADC %1   ·   %2").arg(snap.recentPoints.last().rawAdc).arg(snap.qualityMessage)));
+    });
+    timer->start(150);
 }
 
 } // namespace pulselab::ui

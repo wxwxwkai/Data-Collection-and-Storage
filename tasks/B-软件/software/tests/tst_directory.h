@@ -8,5 +8,5 @@ class DirectoryTest final : public QObject {
 private slots:
     void initTestCase();
     void serviceValidatesPersistsAndReopensDirectory();
-    void directoryPageCreatesEditsDisablesAndShowsSimulatedSource();
+    void directoryPageManagesRegisteredHardware();
 };

@@ -31,7 +31,7 @@ struct MonitorSnapshot {
     qint64 sessionId = -1;
     QString subjectAlias;
     QString deviceName;
-    QString origin = QStringLiteral("SIMULATED");
+    QString origin = QStringLiteral("REAL");
     QString inputMode = QStringLiteral("LIVE");
     QString scenario;
     qint64 configVersionNo = 0;
@@ -72,9 +72,6 @@ struct MonitorRequest {
     storage::Device device;
     qint64 configSnapshotId = -1;
     domain::AcquisitionConfig config;
-    QString scenario = QStringLiteral("NORMAL_REST");
-    quint32 seed = 20261225U;
-    QString replayPath;
     QString port;
     int durationSeconds = 0;
     bool checkOnly = false;
@@ -89,6 +86,7 @@ public:
     ~MonitoringService() override;
 
     bool startMonitoring(const MonitorRequest &request, QString *error = nullptr);
+    bool beginCalibration(const storage::Subject &subject, int durationSeconds);
     void confirmSignal() { m_confirmed.store(true); }
     void requestPause();
     void requestResume();
@@ -100,6 +98,10 @@ protected:
     void run() override;
 
 private:
+    // 界面提交请求，采集线程在预览循环退出后接管。
+    std::optional<storage::Subject> m_pendingSubject;
+    int m_pendingDuration = 0;
+    qint64 m_calibrationId = -1;
     std::atomic<bool> m_confirmed{false};
     bool checkHardware(datasource::Esp32Source &,MonitorSnapshot &,storage::StorageRepository &,const domain::AcquisitionConfig &);
     void publish(const MonitorSnapshot &snapshot);

@@ -18,11 +18,17 @@
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTableWidget>
+#include <QSlider>
+#include <QFile>
+#include <QDir>
 #include <cmath>
 
 using namespace pulselab;
 namespace {
 std::atomic<int> starts{0},stops{0};
+std::atomic<bool> skipFrame{false};
+std::atomic<int> spikeSamples{0};
 struct MemoryPort {
     int seq=0, hz=100;
     bool active=false;
@@ -58,7 +64,10 @@ bool Esp32Source::readAvailable()
 {
     auto &p=*static_cast<MemoryPort*>(handle);
     while(p.active && p.seq-p.first<p.clock.elapsed()*p.hz/1000){
-        const int value=qRound(1850+320*std::sin(7.85398163*p.seq/p.hz));
+        if(skipFrame.exchange(false)){++p.seq;continue;}
+        const bool spike=spikeSamples.load()>0;
+        if(spike)--spikeSamples;
+        const int value=spike?3500:qRound(1850+320*std::sin(7.85398163*p.seq/p.hz));
         buffer+=encode("D,1,1234ABCD,"+QByteArray::number(p.seq)+","+QByteArray::number(1000000LL*(p.seq+1)/p.hz)+","+QByteArray::number(value)+",0");
         ++p.seq;
     }
@@ -90,10 +99,11 @@ private slots:
         auto button=[&](const char *name){return window.findChild<QPushButton*>(name);};
         auto start=button("monitoringStartButton"),pause=button("monitoringPauseButton"),stop=button("monitoringStopButton");
         auto mode=window.findChild<QComboBox*>("hardwareMode");
-        auto check=window.findChild<QCheckBox*>("hardwareConsent");
+        QVERIFY(!window.findChild<QCheckBox*>("hardwareConsent"));
+        QVERIFY(!window.findChild<QCheckBox*>("connectionConsent"));
         auto duration=window.findChild<QSpinBox*>("durationSeconds");
         auto port=window.findChild<QComboBox*>("hardwarePort");
-        QVERIFY(start && pause && stop && mode && check && duration && port);
+        QVERIFY(start && pause && stop && mode && duration && port);
         auto count=[&](QString sql){
             QSqlQuery q(db->connection());
             if(!q.exec(sql)||!q.next())return -1;
@@ -106,7 +116,7 @@ private slots:
         };
         QTRY_VERIFY(start->isEnabled() && !pause->isEnabled() && !stop->isEnabled());
         QCOMPARE(start->text(),QString("开始预览"));
-        QVERIFY(!check->isVisible() && !duration->isVisible());
+        QVERIFY(!duration->isVisible());
         QTest::mouseClick(start,Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(service.snapshot().heartRateBpm.has_value(),8500);
         QVERIFY(pause->isEnabled() && !start->isEnabled());
@@ -124,12 +134,13 @@ private slots:
         QVERIFY(service.snapshot().collected<600 && !service.snapshot().heartRateBpm);
         QCOMPARE(starts.load(),2);
         QTest::mouseClick(stop,Qt::LeftButton);
-        QTRY_VERIFY(!service.isRunning() && start->isEnabled());
+        QTRY_VERIFY2(!service.isRunning() && start->isEnabled(),qPrintable(service.snapshot().state+service.snapshot().message));
         QCOMPARE(stops.load(),2);
         QCOMPARE(count("SELECT count(*) FROM sessions"),0);
         QCOMPARE(count("SELECT count(*) FROM calibration_records"),0);
         QVERIFY(directory.createSubject("测试组",1000));
         window.navigateTo(0);
+        capture("directory");
         window.navigateTo(3);
         window.findChild<QDoubleSpinBox*>("alertLower")->setValue(85);
         window.findChild<QDoubleSpinBox*>("alertUpper")->setValue(150);
@@ -140,26 +151,42 @@ private slots:
         window.navigateTo(2);
         mode->setCurrentIndex(mode->findData("MEASURE"));
         port->setCurrentText("COM7");
-        QVERIFY(check->isVisible() && duration->isVisible() && !start->isEnabled());
+        QVERIFY(duration->isVisible() && start->isEnabled());
         capture("measure");
-        QTest::mouseClick(check,Qt::LeftButton,Qt::NoModifier,QPoint(12,check->height()/2));
         QVERIFY(start->isEnabled());
-        duration->setValue(10);
+        const int durationSeconds=qEnvironmentVariableIsSet("PULSE_TEST_FULL_MINUTE")?60:10;
+        duration->setValue(durationSeconds);
         QTest::mouseClick(start,Qt::LeftButton);
         QTRY_COMPARE(stop->text(),QString("取消校准"));
         QTest::mouseClick(stop,Qt::LeftButton);
         QTRY_VERIFY(!service.isRunning() && mode->isEnabled());
         QCOMPARE(count("SELECT count(*) FROM calibration_records WHERE outcome_code='CANCEL'"),1);
         QCOMPARE(count("SELECT count(*) FROM sessions"),0);
-        QVERIFY(!check->isChecked());
-        QTest::mouseClick(check,Qt::LeftButton,Qt::NoModifier,QPoint(12,check->height()/2));
-        QTest::mouseClick(start,Qt::LeftButton);
+        window.navigateTo(1);
+        auto *preview=button("connectPreview");
+        capture("connection");
+        QTRY_VERIFY2(preview->isEnabled(),qPrintable(QString("%1 active=%2 running=%3 notice=%4 visible=%5")
+           .arg(service.snapshot().state).arg(service.monitoringActive()).arg(service.isRunning())
+           .arg(window.findChild<QLabel*>("connectionNoticeLabel")->text()).arg(preview->isVisible())));
+        preview->click();
+        QTRY_COMPARE(service.snapshot().state,QString("PREVIEW"));
+        QTest::qWait(400);
+        capture("liveConnection");
+        auto *calibrate=button("connectionCalibrate");
+        QTRY_VERIFY(calibrate->isEnabled());
+        calibrate->click();
+        QTRY_COMPARE(service.snapshot().state,QString("CHECKING"));
+        window.navigateTo(2);
         QTRY_COMPARE_WITH_TIMEOUT(start->text(),QString("确认并采集"),9500);
         QCOMPARE(count("SELECT count(*) FROM sessions"),0);
         QVERIFY(window.findChild<QLabel*>("warmupText")->text().contains("501 / 501"));
         capture("review");
         QTest::mouseClick(start,Qt::LeftButton);
         QTRY_VERIFY(pause->isEnabled() && service.snapshot().rawPersisted>10);
+        skipFrame=true;
+        QTRY_VERIFY(service.snapshot().gapsDetected>0);
+        QVERIFY(count("SELECT count(*) FROM board_events WHERE category='通信缺口'")>0);
+        QCOMPARE(count("SELECT count(*) FROM board_measurements WHERE port='COM7'"),1);
         QTest::mouseClick(pause,Qt::LeftButton);
         QTRY_COMPARE(service.snapshot().state,QString("PAUSED"));
         QTRY_COMPARE(pause->text(),QString("继续采集"));
@@ -168,14 +195,35 @@ private slots:
         QCOMPARE(service.snapshot().rawPersisted,n);
         QTest::mouseClick(pause,Qt::LeftButton);
         QTRY_VERIFY(service.snapshot().rawPersisted>n);
-        QTRY_VERIFY_WITH_TIMEOUT(!service.isRunning(),13000);
+        QTRY_VERIFY_WITH_TIMEOUT(service.snapshot().heartRateBpm.has_value(),8000);
+        // 在正式记录中反复注入短暂突跳，观察异常期间和恢复后的窗口进度。
+        // 前面主动丢了一帧，比较预热前后的事件增量，避免把通信故障算作突跳。
+        const auto signalEvents=count("SELECT count(*) FROM board_events WHERE category='信号异常'");
+        QVERIFY(signalEvents>=0);
+        const int bursts=durationSeconds==60?5:1;
+        for(int i=0;i<bursts;++i){
+            if(i)QTest::qWait(9500);
+            spikeSamples=30;
+            QTRY_VERIFY_WITH_TIMEOUT(service.snapshot().qualityMessage.contains("信号波动"),1000);
+            auto held=service.snapshot();
+            QVERIFY(!held.heartRateBpm && held.resetReason.isEmpty());
+            QCOMPARE(held.collected,held.windowSamples);
+            QTRY_VERIFY_WITH_TIMEOUT(service.snapshot().heartRateBpm.has_value(),1200);
+            QCOMPARE(service.snapshot().collected,600);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!service.isRunning(),durationSeconds*1000);
+        QVERIFY(service.snapshot().elapsedMs>=durationSeconds*1000);
+        QCOMPARE(count("SELECT count(*) FROM board_events WHERE category='信号异常'"),signalEvents);
+        QCOMPARE(count("SELECT count(*) FROM raw_samples WHERE raw_adc=3500"),30*bursts);
         QCOMPARE(service.snapshot().state,QString("COMPLETED"));
         QCOMPARE(count("SELECT count(*) FROM calibration_records WHERE outcome_code='CHECK_OK'"),1);
         QCOMPARE(count("SELECT count(*) FROM sessions WHERE status='COMPLETED'"),1);
         QVERIFY(count("SELECT count(*) FROM processed_results WHERE result_status='OK'")>0);
         QVERIFY(!service.snapshot().heartRateBpm.has_value());
         QCOMPARE(starts.load(),stops.load());
+        capture("completed");
         window.navigateTo(3);
+        capture("alerts");
         button("alertRefreshButton")->click();
         QVERIFY(count("SELECT count(*) FROM alerts")>0);
         auto confirm=button("alertConfirmAction");
@@ -189,22 +237,75 @@ private slots:
         QTimer::singleShot(2500,[]{if(auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget()))d->reject();});
         confirm->click();
         QCOMPARE(count("SELECT count(*) FROM alert_acks"),1);
+        const auto events=history.events(0,QDateTime::currentMSecsSinceEpoch()+1);
+        QVERIFY(!events.isEmpty());
+        QVERIFY(alerts.confirmEvent(events.first().eventId,"检查员"));
+        QVERIFY(!alerts.confirmEvent(events.first().eventId,"检查员"));
+        const auto stored=history.measurements();
+        QCOMPARE(stored.size(),1);
+        QVERIFY(stored.first().valid>0 && stored.first().port=="COM7");
+        QVERIFY(!history.waveform(stored.first().id,stored.first().start,stored.first().end).isEmpty());
         window.navigateTo(4);
-        window.findChild<QComboBox*>("historyOrigin")->setCurrentIndex(1);
+        capture("history");
+        bool viewed=false;
+        QTimer::singleShot(150,[&]{
+            auto *browser=QApplication::activeModalWidget();
+            if(!browser || browser->objectName()!="measurementBrowser")return;
+            const auto root=qEnvironmentVariable("PULSE_CONTROLS_SHOTS");
+            if(!root.isEmpty())browser->grab().save(root+"/list.png");
+            QTimer::singleShot(100,[&]{
+                auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!dialog)return;
+                auto *slider=dialog->findChild<QSlider*>("historyWavePosition");
+                if(slider){
+                    slider->setValue(1000);
+                    viewed=true;
+                    const auto path=qEnvironmentVariable("PULSE_CONTROLS_SHOTS");
+                    if(!path.isEmpty())dialog->grab().save(path+"/wave.png");
+                }
+                dialog->accept();
+            });
+            browser->findChild<QPushButton*>("openWave")->click();
+            browser->findChild<QPushButton*>("chooseRecord")->click();
+        });
+        button("browseMeasurements")->click();
+        QVERIFY(viewed);
+        QCOMPARE(window.findChild<QSpinBox*>("historySession")->value(),int(stored.first().id));
+        QVERIFY(!window.findChild<QComboBox*>("historyOrigin"));
         button("historyQueryButton")->click();
         QVERIFY(window.findChild<QLabel*>("historyMessage")->text().contains("已从 SQLite"));
         for(auto *b:window.findChildren<QPushButton*>())
             if(b->text()=="近24小时" || b->text()=="近7天")b->click();
-        window.navigateTo(5);
-        window.findChild<QComboBox*>("reportOrigin")->setCurrentIndex(1);
+        button("openLastReport")->click();
+        QTRY_COMPARE(window.currentPageIndex(),5);
+        QCOMPARE(window.findChild<QSpinBox*>("exportSession")->value(),int(stored.first().id));
+        capture("report");
+        QVERIFY(!window.findChild<QLabel*>("reportWavePreview")->pixmap().isNull());
+        services::HistoryFilter excluded;
+        excluded.origin="SIMULATED";
+        excluded.toUtcMs=1000;
+        QVERIFY(!history.validate(excluded));
+        QVERIFY(!window.findChild<QComboBox*>("reportOrigin"));
         window.findChild<QLineEdit*>("reportExportDirEdit")->setText(tmp.path());
         auto fmt=window.findChild<QComboBox*>("reportFormatCombo");
-        for(QString kind:{"PDF","CSV"}){
+        for(QString kind:{"PDF","CSV","RAW","PROCESSED","ALERTS"}){
             fmt->setCurrentIndex(fmt->findData(kind));
             button("reportExportButton")->click();
             QVERIFY(window.findChild<QLabel*>("reportMessageLabel")->text().contains("导出成功"));
         }
-        QCOMPARE(count("SELECT count(*) FROM export_records WHERE status='SUCCESS'"),2);
+        QCOMPARE(count("SELECT count(*) FROM export_records WHERE status='SUCCESS'"),5);
+        for(QString kind:{"raw","processed","alerts"}){
+            const auto files=QDir(tmp.path()).entryList({"*_"+kind+"_*.csv"},QDir::Files);
+            QCOMPARE(files.size(),1);
+            QFile file(tmp.filePath(files.first()));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const auto data=file.readAll();
+            QVERIFY(!data.contains("SIMULATED"));
+            QCOMPARE(data.contains("RAW,"),kind=="raw");
+            QCOMPARE(data.contains("PROCESSED,"),kind=="processed");
+            QCOMPARE(data.contains("ALERT,"),kind=="alerts");
+            QCOMPARE(data.contains("EVENT,"),kind=="alerts");
+        }
     }
 };
 QTEST_MAIN(MonitorControls)

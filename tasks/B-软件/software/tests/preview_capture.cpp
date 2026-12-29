@@ -131,14 +131,9 @@ int main(int argc, char *argv[])
         const auto subjectA = directory.createSubject(QStringLiteral("教学受试者甲"), seedTime - 420000);
         const auto subjectB = directory.createSubject(QStringLiteral("教学受试者乙"), seedTime - 260000);
         const auto subjectC = directory.createSubject(QStringLiteral("教学受试者丙"), seedTime - 120000);
-        const auto deviceA = directory.registerSimulatedDevice(QStringLiteral("模拟脉搏采集器 A"), seedTime - 380000);
-        const auto deviceB = directory.registerSimulatedDevice(QStringLiteral("模拟脉搏采集器 B"), seedTime - 180000);
         const auto subjectsA = directory.subjects();
-        const auto devicesA = directory.devices();
-        const bool seeded = subjectA && subjectB && subjectC && deviceA && deviceB
-            && subjectsA.size() == 3 && devicesA.size() == 2
-            && directory.setSubjectActive(subjectsA.at(2).id, false, seedTime - 50000)
-            && directory.setDeviceActive(devicesA.at(1).id, false, seedTime - 40000);
+        const bool seeded = subjectA && subjectB && subjectC && directory.registerPulseDevice(seedTime)
+            && subjectsA.size()==3 && directory.setSubjectActive(subjectsA.at(2).id,false,seedTime-50000);
         if (!seeded) {
             QTextStream(stderr) << "Cannot prepare capture directory.\n";
             QDir(authRoot).removeRecursively();
@@ -150,7 +145,7 @@ int main(int argc, char *argv[])
         profile.filterWindowSamples=7;
         const auto savedConfig = acquisition.saveConfig(
             profile, seedTime - 5000,
-            QStringLiteral("截图用模拟采集配置"));
+            QStringLiteral("截图用实板配置"));
         if (!savedConfig.ok) {
             QTextStream(stderr) << "Cannot prepare capture configuration: "
                                 << savedConfig.message << '\n';
@@ -225,20 +220,7 @@ int main(int argc, char *argv[])
             window->navigateTo(page);
             settle(180);
 
-            if (page == 2) {
-                auto *scenario = window->findChild<QComboBox *>(
-                    QStringLiteral("monitoringScenarioCombo"));
-                auto *monitorStart = window->findChild<QPushButton *>(
-                    QStringLiteral("monitoringStartButton"));
-                if (!scenario || !monitorStart
-                    || scenario->findData(QStringLiteral("NORMAL_FAST")) < 0) {
-                    QTextStream(stderr) << "Cannot start the live simulated monitoring preview.\n";
-                    return 17;
-                }
-                scenario->setCurrentIndex(scenario->findData(QStringLiteral("NORMAL_FAST")));
-                monitorStart->click();
-                settle(11200);
-            }
+            // 截图时保持未连接状态，避免触碰真实串口。
             if (page == 3) {
                 auto *refresh = window->findChild<QPushButton *>(
                     QStringLiteral("alertRefreshButton"));
@@ -271,7 +253,7 @@ int main(int argc, char *argv[])
                 bucket->setCurrentIndex(bucket->findData(qint64(1000)));
                 query->click();
                 settle(220);
-                if (!message->text().contains(QStringLiteral("已从 SQLite 已落库结果查询"))) {
+                if (message->text().contains(QStringLiteral("查询失败"))) {
                     QTextStream(stderr) << "History capture query failed: "
                                         << message->text() << '\n';
                     return 24;
@@ -311,22 +293,6 @@ int main(int argc, char *argv[])
             }
             if (!savePreview(*window, files.at(page))) {
                 return 3;
-            }
-            if (page == 2) {
-                auto *monitorStop = window->findChild<QPushButton *>(
-                    QStringLiteral("monitoringStopButton"));
-                if (!monitorStop) {
-                    QTextStream(stderr) << "Cannot find the monitoring stop button.\n";
-                    return 22;
-                }
-                monitorStop->click();
-                for (int wait = 0; wait < 120 && monitoring.monitoringActive(); ++wait) {
-                    settle(100);
-                }
-                if (monitoring.monitoringActive()) {
-                    QTextStream(stderr) << "Monitoring did not stop after capture.\n";
-                    return 23;
-                }
             }
         }
 

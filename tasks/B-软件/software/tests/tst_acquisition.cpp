@@ -447,7 +447,7 @@ void AcquisitionTest::snapshotsAreVersionedPersistentAndImmutable()
 
     const auto reopened = Database::open(locations, &error);
     QVERIFY2(reopened != nullptr, qPrintable(describe(error)));
-    QCOMPARE(reopened->schemaVersion(), 4);
+    QCOMPARE(reopened->schemaVersion(), 5);
     AcquisitionService afterRestart(*reopened);
     const auto latest = afterRestart.latestConfig(&errorText);
     QVERIFY2(latest.has_value(), qPrintable(errorText));
@@ -940,7 +940,7 @@ void AcquisitionTest::replayRejectsInvalidOrMislabeledFilesAndPlaysPausedData()
     QVERIFY(!error.isEmpty());
 }
 
-void AcquisitionTest::realPortProtocolAndTimedStop()
+void AcquisitionTest::realPortProtocolRejectsSimulator()
 {
     using datasource::Esp32Source;
     QCOMPARE(Esp32Source::encode("C,1,1,HELLO"),QByteArray("@C,1,1,HELLO*C470\n"));
@@ -962,15 +962,11 @@ void AcquisitionTest::realPortProtocolAndTimedStop()
     req.configSnapshotId=service.saveConfig(req.config).snapshot.id;
     req.durationSeconds=1;
     pulselab::services::MonitoringService monitor(*db);
-    QVERIFY(monitor.startMonitoring(req));
-    QVERIFY(monitor.wait(5000));
-    const auto snap=monitor.snapshot();
-    QCOMPARE(snap.state,QString("COMPLETED"));
-    QVERIFY(!snap.heartRateBpm && !snap.qualityScore && snap.alertNotice.isEmpty());
-    QVERIFY(snap.rawPersisted>0 && snap.summary.contains("无有效脉率"));
+    QVERIFY(!monitor.startMonitoring(req));
+    QVERIFY(!monitor.isRunning());
 }
 
-void AcquisitionTest::connectionPageConfiguresFreezesAndReplaysSyntheticData()
+void AcquisitionTest::connectionPagePersistsHardwareSettings()
 {
     AcquisitionTempDir temp;
     QVERIFY(temp.isValid());
@@ -987,13 +983,12 @@ void AcquisitionTest::connectionPageConfiguresFreezesAndReplaysSyntheticData()
     QTest::qWait(80);
 
     auto *diagnostics=named<QDialog>(&page,"offlineDiagnostics");
-    QVERIFY(diagnostics && !diagnostics->isVisible());
+    QVERIFY(!diagnostics);
     auto *span=named<QSpinBox>(&page,"minAdcSpan");
     QVERIFY(span && span->isVisible());
     QTest::mouseClick(named<QPushButton>(&page,"hardwarePreset"),Qt::LeftButton);
     QCOMPARE(named<QSpinBox>(&page,"hrWindowSpin")->value(),6000);
     span->setValue(120);
-    diagnostics->show();
     auto *rate = named<QSpinBox>(&page, "samplingRateSpin");
     auto *filter = named<QComboBox>(&page, "filterMethodCombo");
     auto *filterWindow = named<QSpinBox>(&page, "filterWindowSpin");
@@ -1005,200 +1000,25 @@ void AcquisitionTest::connectionPageConfiguresFreezesAndReplaysSyntheticData()
     auto *version = named<QLabel>(&page, "connectionVersionPill");
     auto *configMessage = named<QLabel>(&page, "configMessageLabel");
     auto *notice = named<QLabel>(&page, "connectionNoticeLabel");
-    auto *sourceMode = named<QComboBox>(&page, "sourceModeCombo");
-    auto *scenario = named<QComboBox>(&page, "sourceScenarioCombo");
-    auto *replay = named<QComboBox>(&page, "sourceReplayCombo");
-    auto *seed = named<QSpinBox>(&page, "simulationSeedSpin");
-    auto *start = named<QPushButton>(&page, "sourceStartButton");
-    auto *pause = named<QPushButton>(&page, "sourcePauseButton");
-    auto *stop = named<QPushButton>(&page, "sourceStopButton");
-    auto *state = named<QLabel>(&page, "sourceStateLabel");
-    auto *samples = named<QLabel>(&page, "sourceSamplesLabel");
-    auto *shownRate = named<QLabel>(&page, "sourceRateLabel");
-    auto *shownGaps = named<QLabel>(&page, "sourceGapsLabel");
-    auto *frozen = named<QLabel>(&page, "sourceFrozenVersionLabel");
-    auto *identity = named<QLabel>(&page, "sourceIdentityLabel");
-    auto *hardwarePending = named<QLabel>(&page, "hardwarePendingLabel");
-    QVERIFY(hardwarePending != nullptr);
-    QVERIFY(hardwarePending->isVisible());
-    QVERIFY(hardwarePending->text().contains(QStringLiteral("真实串口与硬件校准")));
-    QVERIFY(hardwarePending->text().contains(QStringLiteral("保存配置")));
-    QVERIFY(hardwarePending->text().contains(QStringLiteral("实时脉搏监测")));
-    QVERIFY(rate && filter && filterWindow && hrWindow && hrMin && hrMax && defaults && save);
-    QVERIFY(version && configMessage && notice && sourceMode && scenario && replay && seed);
-    QVERIFY(start && pause && stop && state && samples && shownRate && shownGaps && frozen && identity);
-    QCOMPARE(version->text(), QStringLiteral("未保存 v0"));
-    QVERIFY(configMessage->text().contains(QStringLiteral("尚无已保存快照")));
-    QVERIFY(!start->isEnabled());
-    QVERIFY(!pause->isEnabled());
-    QVERIFY(!stop->isEnabled());
-
-    // Changing controls alone must not write snapshots.
-    rate->setValue(125);
-    filter->setCurrentIndex(filter->findData(static_cast<int>(FilterMethod::MovingMedian)));
-    filterWindow->setValue(9);
-    hrWindow->setValue(12000);
-    hrMin->setValue(45);
-    hrMax->setValue(160);
-    QVERIFY(configMessage->text().contains(QStringLiteral("尚无已保存快照")));
-    QVERIFY(!service.latestSnapshot().has_value());
-    QTest::mouseClick(save, Qt::LeftButton);
-    QCOMPARE(version->text(), QStringLiteral("已保存 v1"));
-    QVERIFY(configMessage->text().contains(QStringLiteral("已保存 v1")));
-    const auto savedFirst = service.latestConfig();
-    QVERIFY(savedFirst.has_value());
-    QCOMPARE(savedFirst->snapshot.versionNo, qint64(1));
-    QCOMPARE(savedFirst->config.samplingRateHz, 125);
-    QCOMPARE(savedFirst->config.filterMethod, FilterMethod::MovingMedian);
-    QCOMPARE(savedFirst->config.filterWindowSamples, 9);
-    QCOMPARE(savedFirst->config.hrWindowMs, 12000);
-    QCOMPARE(savedFirst->config.minSpan,120);
-    QCOMPARE(savedFirst->config.hrLowerBpm, 45);
-    QCOMPARE(savedFirst->config.hrUpperBpm, 160);
-    QVERIFY(start->isEnabled());
-    QVERIFY(notice->text().contains(QStringLiteral("v1")));
-
-    // Generated acquisition: 125 Hz, median 9 and the v1 snapshot are used.
-    scenario->setCurrentIndex(scenario->findData(QStringLiteral("POOR_CONTACT")));
-    QTest::mouseClick(start, Qt::LeftButton);
-    QCOMPARE(state->text(), QStringLiteral("采集中"));
-    QCOMPARE(shownRate->text(), QStringLiteral("125 Hz"));
-    QCOMPARE(frozen->text(), QStringLiteral("v1"));
-    QVERIFY(identity->text().contains(QStringLiteral("SIMULATED / GENERATED")));
-    QVERIFY(identity->text().contains(QStringLiteral("固化快照 v1")));
-    QVERIFY(shownGaps->text() == QStringLiteral("0") || shownGaps->text().toInt() >= 0);
-    QVERIFY(!start->isEnabled());
-    QVERIFY(pause->isEnabled());
-    QVERIFY(stop->isEnabled());
-    QVERIFY(!sourceMode->isEnabled());
-    QVERIFY(!seed->isEnabled());
-    QTRY_VERIFY_WITH_TIMEOUT(samples->text().toLongLong() >= 10, 1500);
-    QVERIFY(notice->text().contains(QStringLiteral("固化配置快照 v1")));
-    QVERIFY(notice->text().contains(QStringLiteral("125 Hz")));
-    QCOMPARE(pause->text(), QStringLiteral("暂停"));
-    QTest::mouseClick(pause, Qt::LeftButton);
-    QCOMPARE(state->text(), QStringLiteral("已暂停"));
-    QCOMPARE(pause->text(), QStringLiteral("继续"));
-    const qint64 pausedCount = samples->text().toLongLong();
-    QVERIFY(pausedCount >= 10);
-    QTest::qWait(200);
-    QCOMPARE(samples->text().toLongLong(), pausedCount);
-    QTest::mouseClick(pause, Qt::LeftButton);
-    QCOMPARE(state->text(), QStringLiteral("采集中"));
-    QCOMPARE(pause->text(), QStringLiteral("暂停"));
-    QTRY_VERIFY_WITH_TIMEOUT(samples->text().toLongLong() > pausedCount, 1200);
-    QVERIFY(pause->isEnabled());
-    QVERIFY(stop->isEnabled());
-    QVERIFY(configMessage != nullptr);
-
-    // Saving a new version mid-session appends history, but the running source
-    // continues using the frozen v1 sampling rate and median-9 config.
-    rate->setValue(200);
-    QVERIFY(configMessage->text().contains(QStringLiteral("有未保存修改")));
-    QVERIFY(notice->text().contains(QStringLiteral("本会话已固化配置快照 v1")));
-    QTest::mouseClick(save, Qt::LeftButton);
-    QCOMPARE(version->text(), QStringLiteral("已保存 v2"));
-    const auto savedSecond = service.latestConfig();
-    QVERIFY(savedSecond.has_value());
-    QCOMPARE(savedSecond->snapshot.versionNo, qint64(2));
-    QCOMPARE(savedSecond->config.samplingRateHz, 200);
-    QCOMPARE(savedSecond->config.filterMethod, FilterMethod::MovingMedian);
-    QCOMPARE(savedSecond->config.filterWindowSamples, 9);
-    QCOMPARE(frozen->text(), QStringLiteral("v1"));
-    QCOMPARE(identity->text(), QStringLiteral("来源 SIMULATED / GENERATED · 固化快照 v1"));
-    QCOMPARE(shownRate->text(), QStringLiteral("125 Hz"));
-    QVERIFY(notice->text().contains(QStringLiteral("本会话已固化配置快照 v1")));
-    QVERIFY(notice->text().contains(QStringLiteral("最新已保存 v2")));
-    QVERIFY(notice->text().contains(QStringLiteral("不会重释")));
-    QVERIFY(stop->isEnabled());
-    QVERIFY(pause->isEnabled());
-    const qint64 beforeStop = samples->text().toLongLong();
-    QTest::qWait(100);
-    QVERIFY(samples->text().toLongLong() >= beforeStop);
-    QCOMPARE(shownRate->text(), QStringLiteral("125 Hz"));
-    QCOMPARE(frozen->text(), QStringLiteral("v1"));
-
-    QTest::mouseClick(stop, Qt::LeftButton);
-    QCOMPARE(state->text(), QStringLiteral("已停止"));
-    QVERIFY(!pause->isEnabled());
-    QVERIFY(!stop->isEnabled());
-    QVERIFY(start->isEnabled());
-    QVERIFY(sourceMode->isEnabled());
-    QVERIFY(save->isEnabled()); // Appending history remains available after stopping.
-    QVERIFY(notice->text().contains(QStringLiteral("配置已保存为 v2")));
-
-    // The next session uses newly saved v2, at the real configured 200 Hz.
-    QTest::mouseClick(start, Qt::LeftButton);
-    QCOMPARE(state->text(), QStringLiteral("采集中"));
-    QCOMPARE(frozen->text(), QStringLiteral("v2"));
-    QCOMPARE(shownRate->text(), QStringLiteral("200 Hz"));
-    QCOMPARE(identity->text(), QStringLiteral("来源 SIMULATED / GENERATED · 固化快照 v2"));
-    QTRY_VERIFY_WITH_TIMEOUT(samples->text().toLongLong() >= 8, 1200);
-    QTest::mouseClick(stop, Qt::LeftButton);
-    QCOMPARE(state->text(), QStringLiteral("已停止"));
-
-    // Restore defaults (100 Hz, moving average 5, 8000 ms, 50..180) and save v3.
-    QTest::mouseClick(defaults, Qt::LeftButton);
-    QCOMPARE(rate->value(), 100);
-    QCOMPARE(filter->currentData().toInt(), static_cast<int>(FilterMethod::MovingAverage));
-    QCOMPARE(filterWindow->value(), 5);
-    QCOMPARE(hrWindow->value(), 8000);
-    QCOMPARE(hrMin->value(), 50);
-    QCOMPARE(hrMax->value(), 180);
-    QVERIFY(configMessage->text().contains(QStringLiteral("有未保存修改")));
-    QTest::mouseClick(save, Qt::LeftButton);
-    QCOMPARE(version->text(), QStringLiteral("已保存 v3"));
-    QCOMPARE(service.latestConfig()->snapshot.versionNo, qint64(3));
-    QCOMPARE(service.latestConfig()->config.filterMethod, FilterMethod::MovingAverage);
-    QCOMPARE(service.latestConfig()->config.filterWindowSamples, 5);
-
-    // Replay uses the same provenance-preserving source contract through UI.
-    sourceMode->setCurrentIndex(sourceMode->findData(QStringLiteral("REPLAY")));
-    QCOMPARE(sourceMode->currentData().toString(), QStringLiteral("REPLAY"));
-    QVERIFY(start->isEnabled());
-    QTest::mouseClick(start, Qt::LeftButton);
-    QCOMPARE(state->text(), QStringLiteral("回放中"));
-    QCOMPARE(frozen->text(), QStringLiteral("v3"));
-    QCOMPARE(shownRate->text(), QStringLiteral("100 Hz"));
-    QCOMPARE(identity->text(), QStringLiteral("来源 SIMULATED / REPLAY · 固化快照 v3"));
-    QVERIFY(samples->text().toLongLong() >= 1);
-    QTRY_VERIFY_WITH_TIMEOUT(samples->text().toLongLong() > 5, 1400);
-    QVERIFY(state->text() == QStringLiteral("回放中")
-            || state->text() == QStringLiteral("回放完成"));
-    QTest::mouseClick(stop, Qt::LeftButton);
-    QCOMPARE(state->text(), QStringLiteral("已停止"));
-    QVERIFY(start->isEnabled());
-    QVERIFY(sourceMode->isEnabled());
-
-    // A replay whose native rate differs from the saved snapshot is refused
-    // explicitly, never silently resampled or relabeled.
+    QVERIFY(!named<QComboBox>(&page,"sourceModeCombo"));
+    QVERIFY(named<QComboBox>(&page, "connectionPort"));
+    QVERIFY(rate && filter && filterWindow && hrWindow && hrMin && hrMax && defaults && save && version && configMessage && notice);
+    QCOMPARE(rate->minimum(),50);
+    QCOMPARE(rate->maximum(),100);
+    rate->setValue(75);
+    save->click();
+    QVERIFY(!service.latestConfig());
+    rate->setValue(100);
+    save->click();
+    QVERIFY(service.latestConfig());
+    QCOMPARE(service.latestConfig()->config.minSpan,120);
+    QCOMPARE(service.latestConfig()->config.hrWindowMs,6000);
     rate->setValue(50);
-    QTest::mouseClick(save, Qt::LeftButton);
-    QCOMPARE(version->text(), QStringLiteral("已保存 v4"));
-    replay->setCurrentIndex(0); // synthetic_rest_100hz, while v4 is 50 Hz.
-    QTest::mouseClick(start, Qt::LeftButton);
-    QVERIFY(state->text() != QStringLiteral("回放中"));
-    QVERIFY(notice->text().contains(QStringLiteral("回放采样率 100 Hz")));
-    QVERIFY(notice->text().contains(QStringLiteral("50 Hz")));
-    QVERIFY(notice->text().contains(QStringLiteral("不一致")));
-    QVERIFY(start->isEnabled());
-    QCOMPARE(service.latestConfig()->snapshot.versionNo, qint64(4));
-    QCOMPARE(frozen->text(), QStringLiteral("v3"));
-
-    replay->setCurrentIndex(1); // synthetic_irregular_50hz, matching v4.
-    QCOMPARE(replay->currentData().toString(),
-             QStringLiteral(":/replays/synthetic_irregular_50hz.plr.json"));
-    QTest::mouseClick(start, Qt::LeftButton);
-    QCOMPARE(state->text(), QStringLiteral("回放中"));
-    QCOMPARE(frozen->text(), QStringLiteral("v4"));
-    QCOMPARE(shownRate->text(), QStringLiteral("50 Hz"));
-    QCOMPARE(identity->text(), QStringLiteral("来源 SIMULATED / REPLAY · 固化快照 v4"));
-    QTRY_VERIFY_WITH_TIMEOUT(samples->text().toLongLong() > 2, 1400);
-    QVERIFY(shownGaps->text().toInt() >= 0);
-    QTest::mouseClick(stop, Qt::LeftButton);
-    QCOMPARE(state->text(), QStringLiteral("已停止"));
-    QCOMPARE(service.latestSnapshot()->versionNo, qint64(4));
-    QCOMPARE(service.latestSnapshot()->samplingRateHz, 50);
+    QVERIFY(configMessage->text().contains("未保存"));
+    QCOMPARE(service.latestConfig()->config.samplingRateHz,100);
+    save->click();
+    QCOMPARE(service.latestConfig()->config.samplingRateHz,50);
+    QCOMPARE(service.latestConfig()->snapshot.versionNo,2);
     page.close();
 }
 

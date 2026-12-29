@@ -37,7 +37,7 @@ bool Esp32Source::openPort(QString *why)
     PurgeComm(handle,PURGE_RXCLEAR);
     return true;
 #else
-    return reject("当前实板串口适配器仅支持 Windows");
+    return reject("请在 Windows 上连接实板串口");
 #endif
 }
 

@@ -12,6 +12,8 @@
 
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPushButton>
+#include "services/monitoring_service.h"
 #include <QLinearGradient>
 #include <QPainter>
 #include <QRadialGradient>
@@ -92,7 +94,32 @@ MainWindow::MainWindow(services::SubjectDeviceService *directory,
     m_stack->setObjectName(QStringLiteral("pageStack"));
     m_stack->setAttribute(Qt::WA_StyledBackground, false);
     m_stack->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    root->addWidget(m_stack, 1);
+    auto *mainColumn=new QVBoxLayout;
+    mainColumn->setSpacing(0);
+    root->addLayout(mainColumn,1);
+    if(monitoring){
+        auto *status=new QLabel(canvas);
+        status->setObjectName("hardwareStatus");
+        status->setStyleSheet("color:#185984;background:#E5F4FA;padding:6px 26px;font-weight:600;");
+        mainColumn->addWidget(status);
+        auto *timer=new QTimer(this);
+        connect(timer,&QTimer::timeout,this,[monitoring,status]{
+            const auto snap=monitoring->snapshot();
+            QString text="ESP32  ·  未连接";
+            if(monitoring->monitoringActive()){
+                const auto phase=snap.state=="STARTING"?"连接中":snap.state=="CHECKING"?"校准中":
+                    snap.state=="REVIEW"?"等待确认":snap.state.contains("PAUSED")?"已暂停":
+                    snap.state=="RUNNING"?"记录中":"实时预览";
+                text=QString("%1    ·    %2    ·    %3 Hz").arg(phase,snap.deviceName).arg(snap.samplingRateHz);
+                if(!snap.subjectAlias.isEmpty())text+="    ·    "+snap.subjectAlias;
+                if(snap.sessionId>0)text+="    ·    #"+QString::number(snap.sessionId);
+                if(snap.heartRateStatus=="NO_DATA")text+="    ·    数据中断";
+            }else if(snap.state=="ERROR")text+="    ·    "+snap.message;
+            status->setText(text);
+        });
+        timer->start(350);
+    }
+    mainColumn->addWidget(m_stack,1);
 
     PreviewPage *subjectPage = directory
         ? static_cast<PreviewPage *>(new SubjectDevicePage(*directory, m_stack))
@@ -112,6 +139,33 @@ MainWindow::MainWindow(services::SubjectDeviceService *directory,
     PreviewPage *reportPage = reports && directory
         ? static_cast<PreviewPage *>(new ReportWorkspace(*reports, *directory, m_stack))
         : static_cast<PreviewPage *>(new ReportPage(m_stack));
+    if(auto *live=dynamic_cast<MonitoringWorkspace*>(monitoringPage)){
+        auto *connection=static_cast<ConnectionPage*>(connectionPage);
+        live->bindConnection(*connection);
+        connect(connection->findChild<QPushButton*>("openMonitoring"),&QPushButton::clicked,this,[this]{navigateTo(2);});
+    }
+    auto *past=dynamic_cast<HistoryWorkspace*>(historyPage);
+    auto *output=dynamic_cast<ReportWorkspace*>(reportPage);
+    if(past){
+        static_cast<SubjectDevicePage*>(subjectPage)->openHistory=[this,past](qint64 id){
+            navigateTo(4);
+            past->browseSubject(id);
+        };
+    }
+    if(past && output){
+        connect(past->findChild<QPushButton*>("exportSelected"),&QPushButton::clicked,this,[this,past,output]{
+            navigateTo(5);
+            output->openSession(past->selectedSession());
+        });
+        if(auto *button=monitoringPage->findChild<QPushButton*>("openLastHistory")){
+            connect(button,&QPushButton::clicked,this,[this,past,monitoring]{
+                navigateTo(4);past->openSession(monitoring->snapshot().sessionId);
+            });
+            connect(monitoringPage->findChild<QPushButton*>("openLastReport"),&QPushButton::clicked,this,[this,output,monitoring]{
+                navigateTo(5);output->openSession(monitoring->snapshot().sessionId);
+            });
+        }
+    }
     m_alerts = dynamic_cast<AlertsWorkspace *>(alertsPage);
     m_reports = dynamic_cast<ReportWorkspace *>(reportPage);
     const QVector<PreviewPage *> pages = {
@@ -176,6 +230,9 @@ void MainWindow::navigateTo(int index)
     if(index==0){
         auto *directory=dynamic_cast<SubjectDevicePage*>(m_stack->widget(0));
         if(directory && directory->isDirectoryConnected())directory->refreshDirectory();
+    }
+    if(index==1 || index==2){
+        if(auto *live=dynamic_cast<MonitoringWorkspace*>(m_stack->widget(2)))live->refreshSubjects();
     }
     m_stack->setCurrentIndex(index);
     m_sidebar->setCurrentIndex(index);

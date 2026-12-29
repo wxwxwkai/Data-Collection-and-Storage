@@ -107,7 +107,7 @@ SubjectDevicePage::SubjectDevicePage(QWidget *parent)
     subjectsHeading->setSpacing(4);
     subjectsHeading->addWidget(makeLabel(QStringLiteral("受测者档案"),
                                          QStringLiteral("cardTitle"), subjects));
-    subjectsHeading->addWidget(makeLabel(QStringLiteral("只保存教学假名与必要的观察信息"),
+    subjectsHeading->addWidget(makeLabel(QStringLiteral("使用教学假名和观察信息管理档案"),
                                          QStringLiteral("muted"), subjects));
     subjectsTop->addLayout(subjectsHeading);
     subjectsTop->addStretch();
@@ -130,7 +130,7 @@ SubjectDevicePage::SubjectDevicePage(QWidget *parent)
     privacyLayout->addWidget(new IconLabel(QStringLiteral("shield"),
                                            QColor(QStringLiteral("#3E77EB")), 19, privacy));
     auto *privacyText = makeLabel(
-        QStringLiteral("隐私边界  ·  仅使用教学假名，不采集真实身份证号、病历或人脸信息。"),
+        QStringLiteral("请使用教学假名登记受测者，保护个人隐私。"),
         QStringLiteral("bodyDark"), privacy);
     privacyText->setWordWrap(true);
     privacyLayout->addWidget(privacyText, 1);
@@ -174,10 +174,10 @@ SubjectDevicePage::SubjectDevicePage(QWidget *parent)
     sourceLayout->addWidget(makeLabel(QStringLiteral("数据来源"), QStringLiteral("metricLabel"),
                                       sourceStrip));
     sourceLayout->addSpacing(2);
-    sourceLayout->addWidget(makePill(QStringLiteral("模拟数据"), QStringLiteral("blue"), sourceStrip));
-    sourceLayout->addWidget(makePill(QStringLiteral("真实设备"), QStringLiteral("mint"), sourceStrip));
+    sourceLayout->addWidget(makePill(QStringLiteral("USB 串口"), QStringLiteral("blue"), sourceStrip));
+    sourceLayout->addWidget(makePill(QStringLiteral("蓝牙串口"), QStringLiteral("mint"), sourceStrip));
     sourceLayout->addStretch();
-    sourceLayout->addWidget(makeLabel(QStringLiteral("全程区分来源"), QStringLiteral("muted"),
+    sourceLayout->addWidget(makeLabel(QStringLiteral("按来源分类"), QStringLiteral("muted"),
                                       sourceStrip));
     devicesLayout->addSpacing(12);
     devicesLayout->addWidget(sourceStrip);

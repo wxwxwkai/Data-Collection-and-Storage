@@ -27,6 +27,8 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSpinBox>
+#include <QSlider>
+#include <QPixmap>
 #include <QStandardPaths>
 #include <QTableWidget>
 #include <QTimeZone>
@@ -85,12 +87,150 @@ QTableWidgetItem *cell(const QString &text)
     return item;
 }
 
+// 历史和报告共用一次测量的时间、设备和受测者条件。
+void selectMeasurement(const services::BoardSession &record,QDateTimeEdit *from,QDateTimeEdit *to,
+                       QComboBox *subject,QComboBox *device,QSpinBox *session)
+{
+    from->setDateTime(QDateTime::fromMSecsSinceEpoch(record.start));
+    to->setDateTime(QDateTime::fromMSecsSinceEpoch(record.end+1));
+    to->setProperty("edited",true);
+    subject->setCurrentIndex(qMax(0,subject->findData(record.subjectId)));
+    device->setCurrentIndex(qMax(0,device->findData(record.deviceId)));
+    session->setValue(int(record.id));
+}
+
+void inspectWave(QWidget *parent,services::HistoryService history,qint64 id,qint64 center=0)
+{
+    QDialog dialog(parent);
+    dialog.setStyleSheet("QDialog{background:#F6FAFF;}");
+    dialog.setWindowTitle("波形回看 · #"+QString::number(id));
+    dialog.resize(940,460);
+    auto *body=new QVBoxLayout(&dialog);
+    auto *info=makeLabel("","bodyDark",&dialog);
+    body->addWidget(info);
+    QString error;
+    const auto rows=history.measurements(id,&error);
+    if(rows.isEmpty()){
+        info->setText(error.isEmpty()?"记录结束后可查看完整波形。":error);
+        dialog.exec();
+        return;
+    }
+    const auto r=rows.first();
+    auto *stats=makeLabel(QString("%1   ·   %2 Hz   ·   %3 个采样点   ·   缺失 %4 点   ·   序号丢失率 %5%")
+        .arg(r.alias).arg(r.hz).arg(r.samples).arg(r.missing)
+        .arg(100.*r.missing/qMax<qint64>(1,r.samples+r.missing),0,'f',2),"muted",&dialog);
+    body->addWidget(stats);
+    auto *wave=new QLabel(&dialog);
+    wave->setObjectName("historyWaveform");
+    wave->setScaledContents(true);
+    wave->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Expanding);
+    body->addWidget(wave,1);
+    auto *range=new QSlider(Qt::Horizontal,&dialog);
+    range->setObjectName("historyWavePosition");
+    range->setRange(0,int(qMin<qint64>(2147483647,qMax<qint64>(0,r.end-r.start))));
+    auto *controls=new QHBoxLayout;
+    auto *zoom=new QComboBox(&dialog);
+    for(int n:{2,5,10,30,60})zoom->addItem(QString("%1 秒").arg(n),n);
+    zoom->setCurrentIndex(2);
+    field(zoom);
+    controls->addWidget(makeLabel("时间位置","muted",&dialog));
+    controls->addWidget(range,1);
+    controls->addWidget(zoom);
+    body->addLayout(controls);
+    range->setValue(int(center>r.start?center-r.start:0));
+    auto render=[&]{
+        const auto span=1000LL*zoom->currentData().toInt();
+        const auto t=qBound(r.start,r.start+range->value()-span/2,qMax(r.start,r.end+1-span));
+        error.clear();
+        const auto samples=history.waveform(id,t,t+span,&error);
+        info->setText(error.isEmpty()?QString("原始 ADC（蓝）  ·  滤波值（绿）     %1 — %2   ·   %3")
+            .arg(localTime(t),localTime(t+span),r.port):error);
+        wave->setPixmap(QPixmap::fromImage(services::waveImage(samples,t,t+span,center)));
+    };
+    QObject::connect(range,&QSlider::valueChanged,&dialog,render);
+    QObject::connect(zoom,&QComboBox::currentIndexChanged,&dialog,render);
+    render();
+    dialog.exec();
+}
+
+std::optional<services::BoardSession> chooseMeasurement(QWidget *parent,services::HistoryService history,
+                                                        qint64 subjectId=0)
+{
+    QDialog dialog(parent);
+    dialog.setStyleSheet("QDialog{background:#F6FAFF;}");
+    dialog.setObjectName("measurementBrowser");
+    dialog.resize(1060,540);
+    dialog.setWindowTitle("实板测量记录");
+    auto *body=new QVBoxLayout(&dialog);
+    QString error;
+    const auto records=history.measurements(0,&error);
+    auto *filter=new QComboBox(&dialog);
+    field(filter);
+    filter->addItem("全部受测者",0);
+    auto *top=new QHBoxLayout;
+    top->addWidget(makeLabel("测量对比","cardTitle",&dialog));
+    top->addStretch();
+    top->addWidget(filter);
+    body->addLayout(top);
+    auto *table=dataTable({"编号","测量时间","受测者","时长 / 秒","均值 bpm","最低 – 最高","有效结果","平均质量","缺失点数"},&dialog);
+    table->setObjectName("measurementList");
+    table->setSortingEnabled(false);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    table->horizontalHeader()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setSectionResizeMode(5,QHeaderView::ResizeToContents);
+    table->setRowCount(records.size());
+    for(int i=0;i<records.size();++i){
+        const auto &r=records.at(i);
+        if(filter->findData(r.subjectId)<0)filter->addItem(r.alias,r.subjectId);
+        const QStringList values={QString::number(r.id),localTime(r.start,"yyyy-MM-dd HH:mm:ss"),r.alias,
+            QString::number(r.duration/1000.,'f',1),r.valid?QString::number(r.average,'f',1):"—",
+            r.valid?QString("%1 – %2").arg(r.low,0,'f',1).arg(r.high,0,'f',1):"—",
+            r.total?QString::number(100.*r.valid/r.total,'f',1)+"%":"—",
+            r.total?QString::number(r.quality,'f',1):"—",QString::number(r.missing)};
+        for(int col=0;col<values.size();++col)table->setItem(i,col,cell(values[col]));
+    }
+    body->addWidget(table,1);
+    auto *actions=new QHBoxLayout;
+    auto *view=makeButton("回看波形","secondary",{},&dialog);
+    view->setObjectName("openWave");
+    auto *accept=makeButton("选中此记录","primary",{},&dialog);
+    accept->setObjectName("chooseRecord");
+    auto *info=makeLabel("","muted",&dialog);
+    actions->addWidget(info,1);
+    actions->addWidget(view);actions->addWidget(accept);
+    body->addLayout(actions);
+    auto update=[&]{
+        const auto key=filter->currentData().toLongLong();
+        int first=-1;
+        for(int i=0;i<records.size();++i){
+            const bool match=!key || records.at(i).subjectId==key;
+            table->setRowHidden(i,!match);
+            if(match && first<0)first=i;
+        }
+        if(first>=0)table->selectRow(first);
+        info->setText(!error.isEmpty()?error:first<0?"暂无已结束的实板测量。":"选择同一受测者，逐次比较有效心率和信号质量。");
+        accept->setEnabled(first>=0);view->setEnabled(first>=0);
+    };
+    QObject::connect(filter,&QComboBox::currentIndexChanged,&dialog,update);
+    QObject::connect(view,&QPushButton::clicked,&dialog,[&]{
+        if(table->currentRow()>=0)inspectWave(&dialog,history,records.at(table->currentRow()).id);
+    });
+    QObject::connect(accept,&QPushButton::clicked,&dialog,&QDialog::accept);
+    QObject::connect(table,&QTableWidget::cellDoubleClicked,&dialog,&QDialog::accept);
+    filter->setCurrentIndex(qMax(0,filter->findData(subjectId)));
+    update();
+    if(dialog.exec()==QDialog::Accepted && table->currentRow()>=0)return records.at(table->currentRow());
+    return std::nullopt;
+}
+
 void fillTimeRange(QDateTimeEdit *from, QDateTimeEdit *to)
 {
     const QDateTime now = QDateTime::currentDateTime();
     for (QDateTimeEdit *edit : {from, to}) {
         edit->setCalendarPopup(true);
-        edit->setDisplayFormat(QStringLiteral("yyyy-MM-dd HH:mm"));
+        edit->setDisplayFormat(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
         edit->setMinimumDateTime(QDateTime(QDate(2020, 1, 1), QTime(0, 0)));
         edit->setMaximumDateTime(now.addYears(1));
         field(edit);
@@ -233,7 +373,7 @@ struct AlertsWorkspace::Impl {
             ruleNote->clear();
             return;
         }
-        ruleVersion->setText(QStringLiteral("当前生效版本 v%1 · 保存后新增 v%2，旧版本不改写")
+        ruleVersion->setText(QStringLiteral("当前版本 v%1 · 保存后生成 v%2")
                                  .arg(rule->versionNo).arg(rule->versionNo + 1));
         lower->setValue(rule->lowerBpm);
         upper->setValue(rule->upperBpm);
@@ -252,15 +392,15 @@ struct AlertsWorkspace::Impl {
         metricRules->setText(latest ? QStringLiteral("v%1 · %2").arg(latest->versionNo)
                                      .arg(latest->enabled ? QStringLiteral("已启用") : QStringLiteral("已停用"))
                               : QStringLiteral("未配置"));
-        const auto pending = alerts->list(storage::AlertStatusFilter::Unacknowledged, from, to);
-        const auto acked = alerts->list(storage::AlertStatusFilter::Acknowledged, from, to);
+        const auto pending = alerts->list(storage::AlertStatusFilter::Unacknowledged, from, to,"REAL");
+        const auto acked = alerts->list(storage::AlertStatusFilter::Acknowledged, from, to,"REAL");
         metricPending->setText(QStringLiteral("%1 条").arg(pending.size()));
         metricAck->setText(QStringLiteral("%1 条").arg(acked.size()));
         storage::AlertStatusFilter status = storage::AlertStatusFilter::Any;
         if (filter->currentIndex() == 1) status = storage::AlertStatusFilter::Unacknowledged;
         else if (filter->currentIndex() == 2) status = storage::AlertStatusFilter::Acknowledged;
         QString error;
-        const QVector<services::AlertListItem> items = alerts->list(status, from, to, QString(), 0, &error);
+        const QVector<services::AlertListItem> items = alerts->list(status, from, to, "REAL", 0, &error);
         table->setRowCount(0);
         for (const auto &item : items) {
             const auto &alert = item.record.alert;
@@ -268,8 +408,11 @@ struct AlertsWorkspace::Impl {
             table->insertRow(row);
             table->setItem(row, 0, cell(localTime(alert.triggeredAtUtcMs)));
             table->setItem(row, 1, cell(QStringLiteral("%1\n%2").arg(item.subjectAlias, item.deviceName)));
-            table->setItem(row, 2, cell(item.origin == QStringLiteral("SIMULATED") ? QStringLiteral("SIMULATED")
-                                                                                 : QStringLiteral("REAL")));
+            auto *wave=makeButton("查看波形","softBlue",{},table);
+            QObject::connect(wave,&QPushButton::clicked,owner,[this,id=alert.sessionId,t=alert.triggeredAtUtcMs]{
+                inspectWave(owner,alerts->history(),id,t);
+            });
+            table->setCellWidget(row,2,wave);
             table->setItem(row, 3, cell(QStringLiteral("%1\n%2 bpm · 阈值 %3 · v%4")
                                              .arg(alert.alertKind == QStringLiteral("LOW_BPM") ? QStringLiteral("教学心动过缓提示") : QStringLiteral("教学心动过速提示"))
                                              .arg(alert.measuredBpm, 0, 'f', 1).arg(alert.thresholdBpm, 0, 'f', 1).arg(alert.ruleVersion)));
@@ -293,7 +436,7 @@ struct AlertsWorkspace::Impl {
                     auto *title = new QLabel(QStringLiteral("确认处理这条教学阈值提示"), &dialog);
                     title->setProperty("role", QStringLiteral("authDialogTitle"));
                     lay->addWidget(title);
-                    auto *sub = new QLabel(QStringLiteral("确认只新增确认记录；触发时的实测值、质量、阈值与规则版本不会改变。"), &dialog);
+                    auto *sub = new QLabel(QStringLiteral("确认信息将单独保存，可随时查看触发时的实测值、信号质量、阈值和规则版本。"), &dialog);
                     sub->setWordWrap(true);
                     sub->setProperty("role", QStringLiteral("authDialogSubtitle"));
                     lay->addWidget(sub);
@@ -327,7 +470,7 @@ struct AlertsWorkspace::Impl {
                     QString error;
                     if (alerts->acknowledge(id, who->text().trimmed(), note->text().trimmed(),
                                             QDateTime::currentMSecsSinceEpoch(), &error)) {
-                        message->setText(QStringLiteral("已确认处理；原始触发记录保持不变。"));
+                        message->setText(QStringLiteral("处理记录已保存。"));
                         refresh();
                     } else {
                         message->setText(QStringLiteral("确认失败：") + error);
@@ -337,6 +480,33 @@ struct AlertsWorkspace::Impl {
             }
             table->resizeRowToContents(row);
         }
+        const auto events=alerts->history().events(from,to,&error);
+        int count=0;
+        for(const auto &event:events){
+            if(event.confirmed)++count;
+            if((filter->currentIndex()==1 && event.confirmed) || (filter->currentIndex()==2 && !event.confirmed))continue;
+            const int row=table->rowCount();
+            table->insertRow(row);
+            table->setItem(row,0,cell(localTime(event.time)));
+            table->setItem(row,1,cell(event.subject+" · #"+QString::number(event.id)));
+            auto *wave=makeButton("查看波形","softBlue",{},table);
+            QObject::connect(wave,&QPushButton::clicked,owner,[this,event]{inspectWave(owner,alerts->history(),event.id,event.time);});
+            table->setCellWidget(row,2,wave);
+            table->setItem(row,3,cell(event.category+"\n"+event.detail));
+            table->setItem(row,4,cell("—"));
+            if(event.confirmed)table->setItem(row,5,cell("已确认 · "+localTime(event.confirmed)));
+            else{
+                auto *confirm=makeButton("确认事件","secondary",{},table);
+                QObject::connect(confirm,&QPushButton::clicked,owner,[this,event]{
+                    if(!alerts->confirmEvent(event.eventId,operatorLabel))message->setText("确认失败，请刷新记录。");
+                    refresh();
+                });
+                table->setCellWidget(row,5,confirm);
+            }
+            table->resizeRowToContents(row);
+        }
+        metricPending->setText(QString("%1 条").arg(pending.size()+events.size()-count));
+        metricAck->setText(QString("%1 条").arg(acked.size()+count));
         if (!error.isEmpty()) message->setText(QStringLiteral("读取告警失败：") + error);
     }
 };
@@ -348,8 +518,8 @@ AlertsWorkspace::AlertsWorkspace(services::AlertService &alerts, QWidget *parent
     m_impl->alerts = &alerts;
     m_impl->owner = this;
     auto *header = new PageHeader(QStringLiteral("异常告警"),
-                                  QStringLiteral("教学阈值提示 · 仅有效心率触发 · 触发事实不可改写，确认记录独立追加"), this,
-                                  QStringLiteral("步骤 08 · 告警留痕"));
+                                  QStringLiteral("查看心率、信号与通信异常，点击「查看波形」定位异常时刻"), this,
+                                  QStringLiteral("异常记录"));
     contentLayout()->addWidget(header);
     auto *metrics = new QHBoxLayout;
     metrics->setSpacing(16);
@@ -390,7 +560,7 @@ AlertsWorkspace::AlertsWorkspace(services::AlertService &alerts, QWidget *parent
     recordsHead->addWidget(refresh);
     recordsLayout->addLayout(recordsHead);
     m_impl->table = dataTable({QStringLiteral("触发时间"), QStringLiteral("受测者 · 设备"),
-                               QStringLiteral("来源"), QStringLiteral("类型 · 实测 / 阈值"),
+                               QStringLiteral("异常定位"), QStringLiteral("类型 · 实测 / 阈值"),
                                QStringLiteral("质量"), QStringLiteral("确认记录 / 操作")}, records);
     m_impl->table->setObjectName(QStringLiteral("alertsTable"));
     m_impl->table->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -403,7 +573,7 @@ AlertsWorkspace::AlertsWorkspace(services::AlertService &alerts, QWidget *parent
     m_impl->table->setColumnWidth(3, 188);
     m_impl->table->setColumnWidth(4, 64);
     recordsLayout->addWidget(m_impl->table, 1);
-    m_impl->message = makeLabel(QStringLiteral("本地规则离线判定；不配置或不足条件时不会产生告警，也不会把无信号当作心率异常。"),
+    m_impl->message = makeLabel(QStringLiteral("启用规则后，系统根据有效心率和持续时间在本机判断是否触发告警。"),
                                 QStringLiteral("muted"), records);
     m_impl->message->setWordWrap(true);
     m_impl->message->setObjectName(QStringLiteral("alertsMessage"));
@@ -459,7 +629,7 @@ AlertsWorkspace::AlertsWorkspace(services::AlertService &alerts, QWidget *parent
     auto *save = makeButton(QStringLiteral("保存为新规则版本"), QStringLiteral("primary"), QString(), editor);
     save->setObjectName(QStringLiteral("alertSaveRuleButton"));
     editorLayout->addWidget(save);
-    m_impl->ruleMessage = makeLabel(QStringLiteral("等于阈值不触发；仅严格越过阈值且持续达到时长后触发。每次保存追加新版本。"),
+    m_impl->ruleMessage = makeLabel(QStringLiteral("心率持续高于上限或低于下限，达到设定时长时触发告警。保存后生成新版本。"),
                                     QStringLiteral("muted"), editor);
     m_impl->ruleMessage->setWordWrap(true);
     m_impl->ruleMessage->setObjectName(QStringLiteral("alertRuleMessage"));
@@ -505,7 +675,6 @@ struct HistoryWorkspace::Impl {
     services::SubjectDeviceService *directory = nullptr;
     QDateTimeEdit *from = nullptr;
     QDateTimeEdit *to = nullptr;
-    QComboBox *origin = nullptr;
     QComboBox *subject = nullptr;
     QComboBox *device = nullptr;
     QSpinBox *session = nullptr;
@@ -530,7 +699,7 @@ struct HistoryWorkspace::Impl {
         device->clear();
         device->addItem(QStringLiteral("全部设备"), qint64(0));
         for (const auto &item : directory->devices())
-            device->addItem(QStringLiteral("%1 · %2").arg(item.displayName, item.origin), item.id);
+            if(item.origin=="REAL") device->addItem(item.displayName, item.id);
         const int si = subject->findData(oldSubject);
         subject->setCurrentIndex(si >= 0 ? si : 0);
         const int di = device->findData(oldDevice);
@@ -542,7 +711,7 @@ struct HistoryWorkspace::Impl {
         services::HistoryFilter filter;
         filter.fromUtcMs = from->dateTime().toMSecsSinceEpoch();
         filter.toUtcMs = to->dateTime().toMSecsSinceEpoch();
-        filter.origin = origin->currentData().toString();
+        filter.origin = QStringLiteral("REAL");
         filter.subjectId = subject->currentData().toLongLong();
         filter.deviceId = device->currentData().toLongLong();
         filter.sessionId = session->value();
@@ -573,7 +742,10 @@ struct HistoryWorkspace::Impl {
         for (const auto &detail : result.details) {
             const int row = details->rowCount();
             details->insertRow(row);
-            details->setItem(row, 0, cell(localTime(detail.computedAtUtcMs)));
+            auto *time=cell(localTime(detail.computedAtUtcMs));
+            time->setData(Qt::UserRole,detail.sessionId);
+            time->setData(Qt::UserRole+1,detail.computedAtUtcMs);
+            details->setItem(row,0,time);
             details->setItem(row, 1, cell(QStringLiteral("%1 · %2").arg(detail.subjectAlias, detail.deviceName)));
             details->setItem(row, 2, cell(detail.resultStatus == QStringLiteral("OK") ? QStringLiteral("有效") : QStringLiteral("无效")));
             details->setItem(row, 3, cell(detail.heartRateBpm ? QString::number(*detail.heartRateBpm, 'f', 1) : QStringLiteral("--")));
@@ -581,10 +753,10 @@ struct HistoryWorkspace::Impl {
                                                                : QStringLiteral("--")));
             details->setItem(row, 5, cell(QStringLiteral("#%1 · 快照 #%2 · %3").arg(detail.resultId).arg(detail.configSnapshotId).arg(detail.algorithmVersion)));
         }
-        QString originText = filter.origin == QStringLiteral("SIMULATED") ? QStringLiteral("模拟数据 SIMULATED") : QStringLiteral("真实数据 REAL");
-        condition->setText(QStringLiteral("查询口径：本地时间 %1 至 %2 · %3 · 分桶 %4 秒 · UTC 毫秒闭开区间 [%5, %6) · 仅统计已落库处理结果")
-                               .arg(from->dateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")), to->dateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")),
-                                     originText).arg(filter.bucketMs / 1000).arg(filter.fromUtcMs).arg(filter.toUtcMs));
+        const QString originText="实板测量";
+        condition->setText(QStringLiteral("%1 至 %2 · %3 · 每 %4 秒汇总一次")
+                               .arg(from->dateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")), to->dateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
+                                     originText).arg(filter.bucketMs / 1000));
         if (result.gaps.isEmpty()) {
             gaps->setText(QStringLiteral("采集缺口：所选范围内没有已持久化的缺口记录。"));
         } else {
@@ -613,7 +785,7 @@ struct HistoryWorkspace::Impl {
             gaps->setText(text);
         }
         message->setText(result.totalCount == 0
-                             ? QStringLiteral("所选范围没有处理结果。缺失或无效心率不计入均值，也不补 0；需要有效窗口与结果落库后才能形成趋势。")
+                             ? QStringLiteral("所选范围暂无处理结果。请调整时间范围或选择测量记录。")
                              : QStringLiteral("已从 SQLite 已落库结果查询 · 分桶数 %1 · 当前显示最近 %2/%3 条明细 · 有效 %4 / 重算复核 %5")
                                    .arg(result.points.size()).arg(result.details.size()).arg(result.totalCount)
                                    .arg(result.validCount).arg(result.recountValid));
@@ -628,9 +800,9 @@ HistoryWorkspace::HistoryWorkspace(services::HistoryService &history,
 {
     m_impl->history = &history;
     m_impl->directory = &directory;
-    auto *header = new PageHeader(QStringLiteral("历史趋势分析"),
-                                  QStringLiteral("按本地时间查询已保存的脉率结果 · UTC 存储与比较 · 来源隔离、缺失不补零"), this,
-                                  QStringLiteral("步骤 10 · 趋势查询"));
+    auto *header = new PageHeader(QStringLiteral("历史数据分析"),
+                                  QStringLiteral("按受测者和测量时间查询记录，回看波形并比较心率与信号质量"), this,
+                                  QStringLiteral("趋势查询"));
     contentLayout()->addWidget(header);
     auto *filters = makeCard(QStringLiteral("card"), this);
     auto *flow = new QVBoxLayout(filters);
@@ -644,23 +816,26 @@ HistoryWorkspace::HistoryWorkspace(services::HistoryService &history,
     };
     addCaption(QStringLiteral("开始"));
     m_impl->from = new QDateTimeEdit(filters);
-    addCaption(QStringLiteral("结束"));
     m_impl->to = new QDateTimeEdit(filters);
     fillTimeRange(m_impl->from, m_impl->to);
     m_impl->from->setObjectName(QStringLiteral("historyFromEdit"));
     m_impl->to->setObjectName(QStringLiteral("historyToEdit"));
     row1->addWidget(m_impl->from);
+    addCaption(QStringLiteral("结束"));
     row1->addWidget(m_impl->to);
     connect(m_impl->to,&QDateTimeEdit::dateTimeChanged,this,[this]{
         if(m_impl->to->hasFocus())m_impl->to->setProperty("edited",true);
     });
-    m_impl->origin = new QComboBox(filters);
-    m_impl->origin->setObjectName("historyOrigin");
-    m_impl->origin->addItem(QStringLiteral("模拟 SIMULATED"), QStringLiteral("SIMULATED"));
-    m_impl->origin->addItem(QStringLiteral("实板 REAL"), QStringLiteral("REAL"));
-    if(QCoreApplication::applicationName()=="PulseLabHardware")m_impl->origin->setCurrentIndex(1);
-    field(m_impl->origin);
-    row1->addWidget(m_impl->origin);
+    auto *browse=makeButton("测量记录与波形","primary",{},filters);
+    browse->setObjectName("browseMeasurements");
+    row1->addWidget(browse);
+    auto *exportSelected=makeButton("导出所选记录","secondary",{},filters);
+    exportSelected->setObjectName("exportSelected");
+    row1->addWidget(exportSelected);
+    connect(browse,&QPushButton::clicked,this,[this]{
+        auto r=chooseMeasurement(this,*m_impl->history,m_impl->subject->currentData().toLongLong());
+        if(r)openSession(r->id);
+    });
     row1->addStretch();
     auto *quick24 = makeButton(QStringLiteral("近24小时"), QStringLiteral("softBlue"), QString(), filters);
     auto *quick7 = makeButton(QStringLiteral("近7天"), QStringLiteral("softBlue"), QString(), filters);
@@ -674,6 +849,9 @@ HistoryWorkspace::HistoryWorkspace(services::HistoryService &history,
     m_impl->session = new QSpinBox(filters);
     m_impl->session->setRange(0, 2147483647);
     m_impl->session->setSpecialValueText(QStringLiteral("全部会话"));
+    m_impl->session->setObjectName("historySession");
+    exportSelected->setEnabled(false);
+    connect(m_impl->session,&QSpinBox::valueChanged,exportSelected,[exportSelected](int id){exportSelected->setEnabled(id>0);});
     m_impl->session->setToolTip(QStringLiteral("会话 ID；0 表示全部"));
     m_impl->bucket = new QComboBox(filters);
     m_impl->bucket->setObjectName(QStringLiteral("historyBucketCombo"));
@@ -738,20 +916,25 @@ HistoryWorkspace::HistoryWorkspace(services::HistoryService &history,
     auto *detailLayout = new QVBoxLayout(detailCard);
     detailLayout->setContentsMargins(14, 12, 14, 12);
     detailLayout->setSpacing(6);
-    detailLayout->addWidget(makeLabel(QStringLiteral("趋势明细（最近 100 条已落库结果）"), QStringLiteral("cardTitle"), detailCard));
+    detailLayout->addWidget(makeLabel(QStringLiteral("最近 100 条结果 · 双击回看波形"), QStringLiteral("cardTitle"), detailCard));
     m_impl->details = dataTable({QStringLiteral("计算时间"), QStringLiteral("受测者 · 设备"),
                                  QStringLiteral("状态"), QStringLiteral("心率 bpm"), QStringLiteral("质量"),
                                  QStringLiteral("结果 / 快照 / 算法版本")}, detailCard);
-    m_impl->details->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_impl->details->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     m_impl->details->verticalHeader()->setDefaultSectionSize(34);
     auto *detailColumns = m_impl->details->horizontalHeader();
     detailColumns->setSectionResizeMode(QHeaderView::Interactive);
     detailColumns->setSectionResizeMode(5, QHeaderView::Stretch);
     m_impl->details->setColumnWidth(0, 126);
-    m_impl->details->setColumnWidth(1, 240);
+    m_impl->details->setColumnWidth(1, 210);
     m_impl->details->setColumnWidth(2, 70);
     m_impl->details->setColumnWidth(3, 88);
     m_impl->details->setColumnWidth(4, 110);
+    connect(m_impl->details,&QTableWidget::cellDoubleClicked,this,[this](int row,int){
+        auto *item=m_impl->details->item(row,0);
+        if(item)inspectWave(this,*m_impl->history,item->data(Qt::UserRole).toLongLong(),
+                            item->data(Qt::UserRole+1).toLongLong());
+    });
     detailLayout->addWidget(m_impl->details, 1);
     content->addWidget(detailCard, 4);
     contentLayout()->addLayout(content, 1);
@@ -759,7 +942,7 @@ HistoryWorkspace::HistoryWorkspace(services::HistoryService &history,
     m_impl->condition = makeLabel(QString(), QStringLiteral("muted"), this);
     m_impl->condition->setWordWrap(true);
     contentLayout()->addWidget(m_impl->condition);
-    m_impl->message = makeLabel(QStringLiteral("趋势与明细均来自 SQLite 已落库处理结果；无效结果不进入均值。"),
+    m_impl->message = makeLabel(QStringLiteral("趋势和明细来自已保存的处理结果，均值按有效心率计算。"),
                                 QStringLiteral("muted"), this);
     m_impl->message->setWordWrap(true);
     m_impl->message->setObjectName(QStringLiteral("historyMessage"));
@@ -779,6 +962,24 @@ HistoryWorkspace::HistoryWorkspace(services::HistoryService &history,
         m_impl->query();
     });
     m_impl->reloadDirectory();
+    m_impl->query();
+}
+
+void HistoryWorkspace::browseSubject(qint64 id)
+{
+    const auto record=chooseMeasurement(this,*m_impl->history,id);
+    if(record) openSession(record->id);
+}
+
+qint64 HistoryWorkspace::selectedSession() const {return m_impl->session->value();}
+
+void HistoryWorkspace::openSession(qint64 id)
+{
+    const auto rows=m_impl->history->measurements(id);
+    if(id<1 || rows.isEmpty()){m_impl->message->setText("请选择已结束的实板测量。");return;}
+    const auto &r=rows.first();
+    selectMeasurement(r,m_impl->from,m_impl->to,m_impl->subject,m_impl->device,m_impl->session);
+    m_impl->bucket->setCurrentIndex(r.end-r.start<=4900000?0:r.end-r.start<=24500000?1:3);
     m_impl->query();
 }
 
@@ -804,7 +1005,6 @@ struct ReportWorkspace::Impl {
     services::SubjectDeviceService *directory = nullptr;
     QDateTimeEdit *from = nullptr;
     QDateTimeEdit *to = nullptr;
-    QComboBox *origin = nullptr;
     QComboBox *subject = nullptr;
     QComboBox *device = nullptr;
     QSpinBox *session = nullptr;
@@ -813,6 +1013,8 @@ struct ReportWorkspace::Impl {
     QLabel *condition = nullptr;
     QLabel *message = nullptr;
     QLabel *operatorHint = nullptr;
+    QLabel *preview=nullptr;
+    QLabel *previewTitle=nullptr;
     QListWidget *recent = nullptr;
     QString operatorLabel = QStringLiteral("教学操作者");
 
@@ -824,7 +1026,7 @@ struct ReportWorkspace::Impl {
         device->clear();
         device->addItem(QStringLiteral("全部设备"), qint64(0));
         for (const auto &item : directory->devices())
-            device->addItem(QStringLiteral("%1 · %2").arg(item.displayName, item.origin), item.id);
+            if(item.origin=="REAL") device->addItem(item.displayName, item.id);
     }
 
     services::HistoryFilter filter() const
@@ -832,7 +1034,7 @@ struct ReportWorkspace::Impl {
         services::HistoryFilter value;
         value.fromUtcMs = from->dateTime().toMSecsSinceEpoch();
         value.toUtcMs = to->dateTime().toMSecsSinceEpoch();
-        value.origin = origin->currentData().toString();
+        value.origin = QStringLiteral("REAL");
         value.subjectId = subject->currentData().toLongLong();
         value.deviceId = device->currentData().toLongLong();
         value.sessionId = session->value();
@@ -845,9 +1047,31 @@ struct ReportWorkspace::Impl {
     void refreshCondition()
     {
         const auto f = filter();
-        condition->setText(QStringLiteral("本次条件：%1 至 %2（本地时间） · %3 · %4 · %5 · %6 · 告警与确认按同一范围一并纳入 · 存储/比较 UTC")
-                               .arg(from->dateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")), to->dateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")),
-                                    origin->currentText(), subject->currentText(), device->currentText(),
+        preview->clear();
+        preview->hide();
+        previewTitle->setText("选择一次测量可预览原始与滤波波形。");
+        if(f.sessionId>0){
+            const auto h=reports->history();
+            const auto records=h.measurements(f.sessionId);
+            previewTitle->setText("当前条件下没有对应的测量记录。");
+            if(!records.isEmpty()){
+                const auto &r=records.first();
+                if((!f.subjectId || f.subjectId==r.subjectId) && (!f.deviceId || f.deviceId==r.deviceId)){
+                    const auto t=qMax(r.start,f.fromUtcMs);
+                    const auto end=qMin(f.toUtcMs,qMin(r.end+1,t+10000));
+                    const auto points=h.waveform(r.id,t,end);
+                    if(!points.isEmpty()){
+                        previewTitle->setText(QString("波形预览  ·  %1  ·  %2 Hz  ·  %3   —   %4    原始 ADC（蓝）  /  滤波值（绿）")
+                            .arg(r.alias).arg(r.hz).arg(localTime(t),localTime(end)));
+                        preview->setPixmap(QPixmap::fromImage(services::waveImage(points,t,end)));
+                        preview->show();
+                    }
+                }
+            }
+        }
+        condition->setText(QStringLiteral("本次条件：%1 至 %2（本地时间） · %3 · %4 · %5 · %6")
+                               .arg(from->dateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")), to->dateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
+                                    QStringLiteral("实板测量"), subject->currentText(), device->currentText(),
                                     f.sessionId > 0 ? QStringLiteral("会话 #%1").arg(f.sessionId) : QStringLiteral("全部会话")));
     }
 };
@@ -860,9 +1084,9 @@ ReportWorkspace::ReportWorkspace(services::ReportService &reports,
 {
     m_impl->reports = &reports;
     m_impl->directory = &directory;
-    auto *header = new PageHeader(QStringLiteral("报告导出"),
-                                  QStringLiteral("仅用于教师指导下的教学观察，不作为诊断依据 · Qt 原生 PDF 与 UTF-8 BOM CSV · 本地原子写入"), this,
-                                  QStringLiteral("步骤 11 · 报告导出"));
+    auto *header = new PageHeader(QStringLiteral("数据与报告导出"),
+                                  QStringLiteral("选择监测记录，将 PDF 报告或 CSV 数据保存到本机"), this,
+                                  QStringLiteral("本机导出"));
     contentLayout()->addWidget(header);
 
     auto *panel = makeCard(QStringLiteral("card"), this);
@@ -885,6 +1109,9 @@ ReportWorkspace::ReportWorkspace(services::ReportService &reports,
     m_impl->format = new QComboBox(panel);
     m_impl->format->addItem(QStringLiteral("PDF 汇总报告"), QStringLiteral("PDF"));
     m_impl->format->addItem(QStringLiteral("CSV 明细数据"), QStringLiteral("CSV"));
+    m_impl->format->addItem("CSV 原始采样","RAW");
+    m_impl->format->addItem("CSV 滤波与心率","PROCESSED");
+    m_impl->format->addItem("CSV 告警与设备事件","ALERTS");
     m_impl->format->setObjectName(QStringLiteral("reportFormatCombo"));
     field(m_impl->format);
     times->addWidget(makeLabel(QStringLiteral("格式"), QStringLiteral("muted"), panel));
@@ -895,22 +1122,24 @@ ReportWorkspace::ReportWorkspace(services::ReportService &reports,
     connect(m_impl->to,&QDateTimeEdit::dateTimeChanged,this,[this]{
         if(m_impl->to->hasFocus())m_impl->to->setProperty("edited",true);
     });
-    m_impl->origin = new QComboBox(panel);
-    m_impl->origin->setObjectName("reportOrigin");
-    m_impl->origin->addItem(QStringLiteral("模拟 SIMULATED"), QStringLiteral("SIMULATED"));
-    m_impl->origin->addItem(QStringLiteral("实板 REAL"), QStringLiteral("REAL"));
-    if(QCoreApplication::applicationName()=="PulseLabHardware")m_impl->origin->setCurrentIndex(1);
     m_impl->subject = new QComboBox(panel);
     m_impl->device = new QComboBox(panel);
     m_impl->session = new QSpinBox(panel);
     m_impl->session->setRange(0, 2147483647);
     m_impl->session->setSpecialValueText(QStringLiteral("全部会话"));
-    for (QWidget *w : {static_cast<QWidget *>(m_impl->origin), static_cast<QWidget *>(m_impl->subject),
+    for (QWidget *w : {static_cast<QWidget *>(m_impl->subject),
                         static_cast<QWidget *>(m_impl->device), static_cast<QWidget *>(m_impl->session)}) field(w);
-    filters->addWidget(m_impl->origin, 2);
     filters->addWidget(m_impl->subject, 2);
     filters->addWidget(m_impl->device, 3);
     filters->addWidget(m_impl->session, 1);
+    m_impl->session->setObjectName("exportSession");
+    auto *pick=makeButton("选择测量记录","secondary",{},panel);
+    pick->setObjectName("pickReportSession");
+    connect(pick,&QPushButton::clicked,this,[this]{
+        auto r=chooseMeasurement(this,m_impl->reports->history(),m_impl->subject->currentData().toLongLong());
+        if(r)openSession(r->id);
+    });
+    filters->addWidget(pick);
     main->addLayout(filters);
     auto *dirRow = new QHBoxLayout;
     dirRow->setSpacing(8);
@@ -938,11 +1167,20 @@ ReportWorkspace::ReportWorkspace(services::ReportService &reports,
     exportButton->setObjectName(QStringLiteral("reportExportButton"));
     actions->addWidget(exportButton);
     main->addLayout(actions);
-    m_impl->message = makeLabel(QStringLiteral("PDF 由 QPdfWriter + QPainter 原生绘制；CSV 含来源、序号、原始值、滤波结果、质量与会话版本。未导出前不会创建文件。"),
+    m_impl->message = makeLabel(QStringLiteral("PDF 汇总监测结果，CSV 列出数据来源、采样序号、原始值、滤波结果、信号质量和会话版本。"),
                                 QStringLiteral("muted"), panel);
     m_impl->message->setWordWrap(true);
     m_impl->message->setObjectName(QStringLiteral("reportMessageLabel"));
     main->addWidget(m_impl->message);
+    m_impl->previewTitle=makeLabel("","bodyDark",panel);
+    m_impl->previewTitle->setWordWrap(true);
+    m_impl->preview=new QLabel(panel);
+    m_impl->preview->setObjectName("reportWavePreview");
+    m_impl->preview->setScaledContents(true);
+    m_impl->preview->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
+    m_impl->preview->setMaximumHeight(225);
+    main->addWidget(m_impl->previewTitle);
+    main->addWidget(m_impl->preview,9);
     main->addStretch(1);
     contentLayout()->addWidget(panel, 1);
 
@@ -961,7 +1199,7 @@ ReportWorkspace::ReportWorkspace(services::ReportService &reports,
     auto updateCondition = [this] { m_impl->refreshCondition(); };
     connect(m_impl->from, &QDateTimeEdit::dateTimeChanged, this, [updateCondition](const QDateTime &) { updateCondition(); });
     connect(m_impl->to, &QDateTimeEdit::dateTimeChanged, this, [updateCondition](const QDateTime &) { updateCondition(); });
-    for (QComboBox *combo : {m_impl->origin, m_impl->subject, m_impl->device})
+    for (QComboBox *combo : {m_impl->subject, m_impl->device})
         connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), this, [updateCondition](int) { updateCondition(); });
     connect(m_impl->session, qOverload<int>(&QSpinBox::valueChanged), this, [updateCondition](int) { updateCondition(); });
     connect(choose, &QPushButton::clicked, this, [this] {
@@ -990,6 +1228,14 @@ ReportWorkspace::ReportWorkspace(services::ReportService &reports,
         m_impl->recent->insertItem(0, QStringLiteral("%1 · %2 · %3").arg(localTime(QDateTime::currentMSecsSinceEpoch()), format, QFileInfo(path).fileName()));
     });
     m_impl->reloadDirectory();
+    m_impl->refreshCondition();
+}
+
+void ReportWorkspace::openSession(qint64 id)
+{
+    const auto rows=m_impl->reports->history().measurements(id);
+    if(id<1 || rows.isEmpty()){m_impl->message->setText("请选择已结束的实板测量。");return;}
+    selectMeasurement(rows.first(),m_impl->from,m_impl->to,m_impl->subject,m_impl->device,m_impl->session);
     m_impl->refreshCondition();
 }
 

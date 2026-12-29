@@ -32,7 +32,6 @@ int main(int argc,char **argv)
     services::HistoryService history(*db);
     services::ReportService reports(*db);
     const auto now=QDateTime::currentMSecsSinceEpoch();
-    if(directory.subjects().isEmpty() && !directory.createSubject("教学组01",now))return 2;
     auto config=domain::defaultAcquisitionConfig();
     config.hrWindowMs=6000;config.filterWindowSamples=7;
     const auto previous=acquisition.latestConfig();

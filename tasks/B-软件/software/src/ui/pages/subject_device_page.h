@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 
 #include "ui/pages/page.h"
 
@@ -23,6 +24,7 @@ public:
     // used by isolated UI smoke tests.
     explicit SubjectDevicePage(services::SubjectDeviceService &service,
                                QWidget *parent = nullptr);
+    std::function<void(qint64)> openHistory;
     bool isDirectoryConnected() const { return m_service != nullptr; }
     void refreshDirectory();
 

@@ -3,6 +3,7 @@
 #include "storage/storage_types.h"
 
 #include <QString>
+#include <QImage>
 #include <QVector>
 
 #include <optional>
@@ -14,8 +15,31 @@ class StorageRepository;
 
 namespace pulselab::services {
 
+struct BoardSession {
+    qint64 id=0, subjectId=0, deviceId=0, start=0, end=0, samples=0, missing=0, duration=0;
+    QString alias, device, firmware, port, filter;
+    int hz=0, total=0, valid=0;
+    double average=0, low=0, high=0, quality=0;
+};
+
+struct BoardSample {
+    qint64 time=0, sequence=0;
+    double raw=0;
+    std::optional<double> filtered;
+};
+
+QImage waveImage(const QVector<BoardSample> &points,qint64 from,qint64 to,qint64 marker=0);
+
+struct BoardEvent {
+    qint64 id=0, time=0;
+    QString subject, category, detail;
+    qint64 eventId=0,confirmed=0;
+};
+
+class HistoryService;
 struct AlertListItem {
     storage::AlertWithAck record;
+    qint64 subjectId=0,deviceId=0;
     QString subjectAlias;
     QString deviceName;
     QString origin;
@@ -37,6 +61,8 @@ public:
                                 qint64 sessionId = 0, QString *error = nullptr) const;
     bool acknowledge(qint64 alertId, const QString &acknowledgedBy,
                      const QString &note, qint64 atUtcMs, QString *error = nullptr);
+    HistoryService history() const;
+    bool confirmEvent(qint64 event,const QString &name);
     static QString localSuggestion(const AlertListItem &item);
 
 private:
@@ -46,7 +72,7 @@ private:
 struct HistoryFilter {
     qint64 fromUtcMs = 0;
     qint64 toUtcMs = 0; // exclusive
-    QString origin = QStringLiteral("SIMULATED");
+    QString origin = QStringLiteral("REAL");
     qint64 subjectId = 0;
     qint64 deviceId = 0;
     qint64 sessionId = 0;
@@ -138,6 +164,9 @@ struct HistorySummary {
 class HistoryService final {
 public:
     explicit HistoryService(storage::Database &database);
+    QVector<BoardSession> measurements(qint64 id=0,QString *error=nullptr) const;
+    QVector<BoardSample> waveform(qint64 id,qint64 start,qint64 end,QString *error=nullptr) const;
+    QVector<BoardEvent> events(qint64 from,qint64 to,QString *error=nullptr) const;
     bool validate(const HistoryFilter &filter, QString *error = nullptr) const;
     bool query(const HistoryFilter &filter, HistorySummary *result,
                QString *error = nullptr) const;
@@ -155,6 +184,7 @@ private:
 class ReportService final {
 public:
     explicit ReportService(storage::Database &database);
+    HistoryService history() const {return HistoryService(m_database);}
     bool exportReport(const HistoryFilter &filter, const QString &format,
                       const QString &displayTimezoneId, const QString &exportDir,
                       const QString &operatorLabel, QString *savedPath = nullptr,
