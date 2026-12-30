@@ -2,12 +2,14 @@
 
 #include "ui/pages/page.h"
 
+#include <functional>
 #include <memory>
 
 namespace pulselab::services {
 class AcquisitionService;
 class AlertService;
 class HistoryService;
+struct HistoryFilter;
 class MonitoringService;
 class ReportService;
 class SubjectDeviceService;
@@ -44,6 +46,8 @@ public:
     explicit AlertsWorkspace(services::AlertService &alerts,
                              QWidget *parent = nullptr);
     ~AlertsWorkspace() override;
+    std::function<void(qint64)> openHistory;
+    std::function<void(const services::HistoryFilter &)> openAlertReport;
     void showEvent(QShowEvent *event) override;
     void setOperatorLabel(const QString &label);
 
@@ -58,6 +62,7 @@ public:
                      services::SubjectDeviceService &directory,
                      QWidget *parent = nullptr);
     ~HistoryWorkspace() override;
+    std::function<void(const services::HistoryFilter &)> openAlertReport;
     void openSession(qint64 id);
     void browseSubject(qint64 id);
     qint64 selectedSession() const;
@@ -74,6 +79,7 @@ public:
                     services::SubjectDeviceService &directory,
                     QWidget *parent = nullptr);
     ~ReportWorkspace() override;
+    void openAlertReport(const services::HistoryFilter &filter);
     void openSession(qint64 id);
     void showEvent(QShowEvent *event) override;
     void setOperatorLabel(const QString &label);

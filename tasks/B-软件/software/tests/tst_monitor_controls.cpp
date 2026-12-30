@@ -12,6 +12,7 @@
 #include <QLineEdit>
 #include <QDoubleSpinBox>
 #include <QDialog>
+#include <QDateTimeEdit>
 #include <QApplication>
 #include <QPushButton>
 #include <QSpinBox>
@@ -245,7 +246,19 @@ private slots:
         QCOMPARE(stored.size(),1);
         QVERIFY(stored.first().valid>0 && stored.first().port=="COM7");
         QVERIFY(!history.waveform(stored.first().id,stored.first().start,stored.first().end).isEmpty());
-        window.navigateTo(4);
+        auto *table = window.findChild<QTableWidget*>("alertsTable");
+        QVERIFY(table && table->rowCount() >= 2);
+        QVERIFY(!button("alertHistory")->isEnabled());
+        table->selectRow(0);
+        button("alertReport")->click();
+        QCOMPARE(window.currentPageIndex(), 5);
+        QCOMPARE(window.findChild<QComboBox*>("reportFormatCombo")->currentData().toString(), "ALERTS");
+        QCOMPARE(window.findChild<QSpinBox*>("exportSession")->value(), int(stored.first().id));
+        window.navigateTo(3);
+        table->selectRow(table->rowCount() - 1);
+        button("alertHistory")->click();
+        QCOMPARE(window.currentPageIndex(), 4);
+        QCOMPARE(window.findChild<QSpinBox*>("historySession")->value(), int(stored.first().id));
         capture("history");
         bool viewed=false;
         QTimer::singleShot(150,[&]{
@@ -274,8 +287,43 @@ private slots:
         QVERIFY(!window.findChild<QComboBox*>("historyOrigin"));
         button("historyQueryButton")->click();
         QVERIFY(window.findChild<QLabel*>("historyMessage")->text().contains("已从 SQLite"));
-        for(auto *b:window.findChildren<QPushButton*>())
-            if(b->text()=="近24小时" || b->text()=="近7天")b->click();
+        auto *dayButton = button("historyQuick24");
+        auto *historySession = window.findChild<QSpinBox*>("historySession");
+        auto *historyBucket = window.findChild<QComboBox*>("historyBucketCombo");
+        auto *historyFrom = window.findChild<QDateTimeEdit*>("historyFromEdit");
+        auto *historyTo = window.findChild<QDateTimeEdit*>("historyToEdit");
+        QVERIFY(dayButton && historySession && historyBucket && historyFrom && historyTo);
+        const auto originalFrom = historyFrom->dateTime();
+        const auto originalTo = historyTo->dateTime();
+        const auto originalBucket = historyBucket->currentData();
+        dayButton->click();
+        QCOMPARE(historySession->value(), 0);
+        QCOMPARE(historyBucket->currentData().toInt(), 60000);
+        QCOMPARE(dayButton->text(), QStringLiteral("返回原图"));
+        dayButton->click();
+        QCOMPARE(dayButton->text(), QStringLiteral("近24小时"));
+        QCOMPARE(historySession->value(), int(stored.first().id));
+        QCOMPARE(historyFrom->dateTime(), originalFrom);
+        QCOMPARE(historyTo->dateTime(), originalTo);
+        QVERIFY(historyTo->property("edited").toBool());
+        QCOMPARE(historyBucket->currentData(), originalBucket);
+        QVERIFY(button("exportSelected")->isEnabled());
+        dayButton->click();
+        for (auto *b : window.findChildren<QPushButton*>()) {
+            if (b->text() != "近7天") continue;
+            b->click();
+            QCOMPARE(dayButton->text(), QStringLiteral("近24小时"));
+            QCOMPARE(window.findChild<QSpinBox*>("historySession")->value(), 0);
+            QVERIFY(window.findChild<QLabel*>("historyMessage")->text().contains("已从 SQLite"));
+        }
+        button("historyAlertReport")->click();
+        QCOMPARE(window.currentPageIndex(), 5);
+        QCOMPARE(window.findChild<QSpinBox*>("exportSession")->value(), 0);
+        QCOMPARE(window.findChild<QDateTimeEdit*>("reportFromEdit")->dateTime(),
+                 window.findChild<QDateTimeEdit*>("historyFromEdit")->dateTime());
+        window.findChild<QLineEdit*>("reportExportDirEdit")->setText(tmp.filePath("week"));
+        button("reportExportButton")->click();
+        QVERIFY(window.findChild<QLabel*>("reportMessageLabel")->text().contains("导出成功"));
         button("openLastReport")->click();
         QTRY_COMPARE(window.currentPageIndex(),5);
         QCOMPARE(window.findChild<QSpinBox*>("exportSession")->value(),int(stored.first().id));
@@ -293,7 +341,7 @@ private slots:
             button("reportExportButton")->click();
             QVERIFY(window.findChild<QLabel*>("reportMessageLabel")->text().contains("导出成功"));
         }
-        QCOMPARE(count("SELECT count(*) FROM export_records WHERE status='SUCCESS'"),5);
+        QCOMPARE(count("SELECT count(*) FROM export_records WHERE status='SUCCESS'"),6);
         for(QString kind:{"raw","processed","alerts"}){
             const auto files=QDir(tmp.path()).entryList({"*_"+kind+"_*.csv"},QDir::Files);
             QCOMPARE(files.size(),1);

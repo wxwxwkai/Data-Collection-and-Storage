@@ -167,6 +167,20 @@ MainWindow::MainWindow(services::SubjectDeviceService *directory,
         }
     }
     m_alerts = dynamic_cast<AlertsWorkspace *>(alertsPage);
+    if (m_alerts && past) {
+        m_alerts->openHistory = [this, past](qint64 id) {
+            navigateTo(4);
+            past->openSession(id);
+        };
+    }
+    if (output) {
+        auto showAlertReport = [this, output](const services::HistoryFilter &filter) {
+            navigateTo(5);
+            output->openAlertReport(filter);
+        };
+        if (m_alerts) m_alerts->openAlertReport = showAlertReport;
+        if (past) past->openAlertReport = showAlertReport;
+    }
     m_reports = dynamic_cast<ReportWorkspace *>(reportPage);
     const QVector<PreviewPage *> pages = {
         subjectPage,
