@@ -13,6 +13,8 @@
 #include "tst_auth.h"
 
 #include <QApplication>
+#include <QDialog>
+#include <QTimer>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -267,10 +269,6 @@ void AuthTest::registrationIsFirstRunAndRoleSafe()
 
     QVERIFY(!auth.hasAdministrator());
     QCOMPARE(auth.accountCount(), qint64(0));
-    QCOMPARE(auth.registerUser(QStringLiteral("alice_01"), QStringLiteral("AlicePass#2026"),
-                               QStringLiteral("AlicePass#2026")).status,
-             AuthStatus::SetupRequired);
-    QCOMPARE(auth.accountCount(), qint64(0));
 
     QCOMPARE(auth.bootstrapAdministrator(QStringLiteral("ab"), QStringLiteral("AdminPass#2026"),
                                          QStringLiteral("AdminPass#2026")).status,
@@ -459,20 +457,14 @@ void AuthTest::loginUiShowsRequiredFieldsButtonsAndFailureText()
     QCOMPARE(window.passwordEdit()->echoMode(), QLineEdit::Password);
     QCOMPARE(window.findChild<QLabel *>(QStringLiteral("loginIdEditLabel"))->text(), QStringLiteral("ID"));
     QCOMPARE(window.findChild<QLabel *>(QStringLiteral("passwordEditLabel"))->text(), QStringLiteral("密码"));
-    QCOMPARE(window.adminLoginButton()->text(), QStringLiteral("管理员登录"));
+    QVERIFY(!window.findChild<QPushButton *>(QStringLiteral("adminLoginButton")));
     QCOMPARE(window.userLoginButton()->text(), QStringLiteral("用户登录"));
-    QVERIFY(window.adminLoginButton()->isVisible());
     QVERIFY(window.userLoginButton()->isVisible());
     QVERIFY(window.loginIdEdit()->isVisible());
     QVERIFY(window.passwordEdit()->isVisible());
     QCOMPARE(window.registrationButton()->text(), QStringLiteral("注册用户账号"));
 
-    // The two primary actions share one row: administrator on the left, user on the right.
-    const QPoint adminPos = window.adminLoginButton()->mapTo(&window, QPoint(0, 0));
-    const QPoint userPos = window.userLoginButton()->mapTo(&window, QPoint(0, 0));
-    QCOMPARE(adminPos.y(), userPos.y());
-    QVERIFY(adminPos.x() < userPos.x());
-    QVERIFY(window.adminLoginButton()->width() == window.userLoginButton()->width());
+    QCOMPARE(window.userLoginButton()->width(), window.passwordEdit()->width());
 
     QSignalSpy authenticatedSpy(&window, &LoginWindow::authenticated);
     window.loginIdEdit()->setText(QStringLiteral("alice_01"));
@@ -485,13 +477,13 @@ void AuthTest::loginUiShowsRequiredFieldsButtonsAndFailureText()
 
     window.loginIdEdit()->setText(QStringLiteral("no_such_id"));
     window.passwordEdit()->setText(QStringLiteral("AlicePass#2026"));
-    QTest::mouseClick(window.adminLoginButton(), Qt::LeftButton);
+    QTest::mouseClick(window.userLoginButton(), Qt::LeftButton);
     QCOMPARE(window.messageLabel()->text(), QStringLiteral("ID或密码错误"));
     QCOMPARE(authenticatedSpy.count(), 0);
 
-    window.loginIdEdit()->setText(QStringLiteral("alice_01"));
-    window.passwordEdit()->setText(QStringLiteral("AlicePass#2026"));
-    QTest::mouseClick(window.adminLoginButton(), Qt::LeftButton);
+    window.loginIdEdit()->setText(QStringLiteral("admin_root"));
+    window.passwordEdit()->setText(QStringLiteral("AdminPass#2026"));
+    QTest::mouseClick(window.userLoginButton(), Qt::LeftButton);
     QCOMPARE(window.messageLabel()->text(), QStringLiteral("ID或密码错误"));
     QCOMPARE(authenticatedSpy.count(), 0);
 
@@ -499,86 +491,80 @@ void AuthTest::loginUiShowsRequiredFieldsButtonsAndFailureText()
     QTest::qWait(20);
 }
 
-void AuthTest::loginUiEntersExistingProgramForBothRoles()
+void AuthTest::firstUserCanRegisterAndEnterWorkspace()
 {
-    struct Case {
-        AccountRole role;
-        QString id;
-        QString password;
-        QString expectedText;
-    };
-    const QList<Case> cases = {
-        {AccountRole::Admin, QStringLiteral("admin_root"), QStringLiteral("AdminPass#2026"),
-         QStringLiteral("管理员登录")},
-        {AccountRole::User, QStringLiteral("alice_01"), QStringLiteral("AlicePass#2026"),
-         QStringLiteral("用户登录")}
-    };
+    AuthTempDir temp;
+    QVERIFY2(temp.isValid(), qPrintable(temp.errorString()));
+    const std::unique_ptr<Database> database = openDatabase(temp);
+    QVERIFY(database != nullptr);
+    AuthService auth(*database);
+    ApplicationController controller(auth);
+    controller.start();
+    LoginWindow *login = controller.loginWindow();
+    QVERIFY(login != nullptr);
+    QVERIFY(QTest::qWaitForWindowExposed(login));
+    QTest::qWait(60);
+    QCOMPARE(login->windowTitle(), QStringLiteral("脉迹 PulseLab · 登录"));
+    QVERIFY(controller.mainWindow() == nullptr);
+    QVERIFY(login->isVisible());
 
-    for (const Case &testCase : cases) {
-        AuthTempDir temp;
-        QVERIFY2(temp.isValid(), qPrintable(temp.errorString()));
-        const std::unique_ptr<Database> database = openDatabase(temp);
-        QVERIFY(database != nullptr);
-        AuthService auth(*database);
-        QVERIFY(auth.bootstrapAdministrator(QStringLiteral("admin_root"),
-                                            QStringLiteral("AdminPass#2026"),
-                                            QStringLiteral("AdminPass#2026")).succeeded());
-        QVERIFY(auth.registerUser(QStringLiteral("alice_01"), QStringLiteral("AlicePass#2026"),
-                                  QStringLiteral("AlicePass#2026")).succeeded());
+    QSignalSpy signedInSpy(&controller, &ApplicationController::signedIn);
+    const QString id = QStringLiteral("alice_01");
+    const QString password = QStringLiteral("123456");
+    QTimer::singleShot(0, login, [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        QTimer::singleShot(3000, dialog, &QDialog::reject);
+        auto *name = dialog->findChild<QLineEdit *>(QStringLiteral("registrationIdEdit"));
+        auto *secret = dialog->findChild<QLineEdit *>(QStringLiteral("registrationPasswordEdit"));
+        auto *confirm = dialog->findChild<QLineEdit *>(QStringLiteral("registrationConfirmEdit"));
+        auto *submit = dialog->findChild<QPushButton *>(QStringLiteral("registrationSubmitButton"));
+        QVERIFY(name && secret && confirm && submit);
+        name->setText(id);
+        secret->setText(password);
+        confirm->setText(password);
+        submit->click();
+    });
+    login->registrationButton()->click();
+    QVERIFY(!auth.hasAdministrator());
+    QCOMPARE(auth.accountCount(), qint64(1));
+    QCOMPARE(login->loginIdEdit()->text(), id);
+    QVERIFY(login->passwordEdit()->text().isEmpty());
+    login->passwordEdit()->setText(password);
+    QTest::keyClick(login->passwordEdit(), Qt::Key_Return);
 
-        ApplicationController controller(auth);
-        controller.start();
-        LoginWindow *login = controller.loginWindow();
-        QVERIFY(login != nullptr);
-        QVERIFY(QTest::qWaitForWindowExposed(login));
-        QTest::qWait(60);
-        QCOMPARE(login->windowTitle(), QStringLiteral("脉迹 PulseLab · 登录"));
-        QVERIFY(controller.mainWindow() == nullptr);
-        QVERIFY(login->isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(controller.mainWindow() != nullptr, 5000);
+    MainWindow *main = controller.mainWindow();
+    QVERIFY(QTest::qWaitForWindowExposed(main));
+    QTest::qWait(80);
+    QVERIFY(main->isVisible());
+    QVERIFY(!login->isVisible());
+    QCOMPARE(main->pageCount(), 6);
+    QCOMPARE(main->currentPageIndex(), 0);
+    QCOMPARE(main->windowTitle(), QStringLiteral("脉迹 PulseLab · 教学脉搏监测"));
+    QCOMPARE(main->pageTitles(), pulselab::ui::Sidebar::pageNames());
+    QCOMPARE(controller.activeRole(), AccountRole::User);
+    QCOMPARE(controller.activeLoginId(), id);
+    QCOMPARE(controller.activeNickname(), id);
+    QCOMPARE(login->passwordEdit()->text(), QString());
+    QCOMPARE(signedInSpy.count(), 1);
+    auto *badge = main->findChild<QPushButton *>(QStringLiteral("userMenuButton"));
+    QVERIFY(badge != nullptr);
+    QVERIFY(badge->isVisible());
+    auto *badgeNickname = badge->findChild<QLabel *>(QStringLiteral("userNicknameLabel"));
+    auto *badgeRole = badge->findChild<QLabel *>(QStringLiteral("userRoleLabel"));
+    QVERIFY(badgeNickname != nullptr && badgeRole != nullptr);
+    QCOMPARE(badgeNickname->text(), id);
+    QCOMPARE(badgeRole->text(), QStringLiteral("普通用户"));
+    const QPoint badgePosition = badge->mapTo(main, QPoint(0, 0));
+    QVERIFY(badgePosition.x() < main->width() / 4);
+    QVERIFY(badgePosition.y() > main->height() / 2);
 
-        QSignalSpy signedInSpy(&controller, &ApplicationController::signedIn);
-        login->loginIdEdit()->setText(testCase.id);
-        login->passwordEdit()->setText(testCase.password);
-        QPushButton *button = testCase.role == AccountRole::Admin
-                                  ? login->adminLoginButton()
-                                  : login->userLoginButton();
-        QCOMPARE(button->text(), testCase.expectedText);
-        QTest::mouseClick(button, Qt::LeftButton);
-
-        QTRY_VERIFY_WITH_TIMEOUT(controller.mainWindow() != nullptr, 5000);
-        MainWindow *main = controller.mainWindow();
-        QVERIFY(QTest::qWaitForWindowExposed(main));
-        QTest::qWait(80);
-        QVERIFY(main->isVisible());
-        QVERIFY(!login->isVisible());
-        QCOMPARE(main->pageCount(), 6);
-        QCOMPARE(main->currentPageIndex(), 0);
-        QCOMPARE(main->windowTitle(), QStringLiteral("脉迹 PulseLab · 教学脉搏监测"));
-        QCOMPARE(main->pageTitles(), pulselab::ui::Sidebar::pageNames());
-        QCOMPARE(controller.activeRole(), testCase.role);
-        QCOMPARE(controller.activeLoginId(), testCase.id);
-        QCOMPARE(controller.activeNickname(), testCase.id);
-        QCOMPARE(login->passwordEdit()->text(), QString());
-        QCOMPARE(signedInSpy.count(), 1);
-        auto *badge = main->findChild<QPushButton *>(QStringLiteral("userMenuButton"));
-        QVERIFY(badge != nullptr);
-        QVERIFY(badge->isVisible());
-        auto *badgeNickname = badge->findChild<QLabel *>(QStringLiteral("userNicknameLabel"));
-        auto *badgeRole = badge->findChild<QLabel *>(QStringLiteral("userRoleLabel"));
-        QVERIFY(badgeNickname != nullptr && badgeRole != nullptr);
-        QCOMPARE(badgeNickname->text(), testCase.id);
-        QCOMPARE(badgeRole->text(), testCase.role == AccountRole::Admin
-                                      ? QStringLiteral("管理员") : QStringLiteral("普通用户"));
-        const QPoint badgePosition = badge->mapTo(main, QPoint(0, 0));
-        QVERIFY(badgePosition.x() < main->width() / 4);
-        QVERIFY(badgePosition.y() > main->height() / 2);
-
-        main->close();
-        QTRY_VERIFY_WITH_TIMEOUT(controller.mainWindow() == nullptr, 5000);
-        QVERIFY(!login->isVisible());
-        login->close();
-        QTest::qWait(20);
-    }
+    main->close();
+    QTRY_VERIFY_WITH_TIMEOUT(controller.mainWindow() == nullptr, 5000);
+    QVERIFY(!login->isVisible());
+    login->close();
+    QTest::qWait(20);
 }
 
 void AuthTest::profileMigrationBackfillsNicknameFromLoginId()
@@ -714,14 +700,14 @@ void AuthTest::profileSettingsValidateAndPersistSecurely()
 
     const auto beforePassword = *accounts.accountById(alice.accountId);
     QCOMPARE(auth.changePassword(alice.accountId, QStringLiteral("WrongPass#2026"),
-                                 QStringLiteral("NewAlicePass#2026"),
-                                 QStringLiteral("NewAlicePass#2026")).status,
+                                 QStringLiteral("Abc123"),
+                                 QStringLiteral("Abc123")).status,
              ProfileStatus::CurrentPasswordIncorrect);
     QCOMPARE(auth.changePassword(alice.accountId, QStringLiteral("AlicePass#2026"),
                                  QStringLiteral("short"), QStringLiteral("short")).status,
              ProfileStatus::InvalidNewPassword);
     QCOMPARE(auth.changePassword(alice.accountId, QStringLiteral("AlicePass#2026"),
-                                 QStringLiteral("NewAlicePass#2026"),
+                                 QStringLiteral("Abc123"),
                                  QStringLiteral("NewAlicePass#2027")).status,
              ProfileStatus::PasswordMismatch);
     QCOMPARE(auth.changePassword(alice.accountId, QStringLiteral("AlicePass#2026"),
@@ -731,7 +717,7 @@ void AuthTest::profileSettingsValidateAndPersistSecurely()
     QCOMPARE(accounts.accountById(alice.accountId)->passwordHash, beforePassword.passwordHash);
     const auto changedPassword = auth.changePassword(
         alice.accountId, QStringLiteral("AlicePass#2026"),
-        QStringLiteral("NewAlicePass#2026"), QStringLiteral("NewAlicePass#2026"));
+        QStringLiteral("Abc123"), QStringLiteral("Abc123"));
     QCOMPARE(changedPassword.status, ProfileStatus::Ok);
     QCOMPARE(changedPassword.profile.nickname, QStringLiteral("小艾同学🌿"));
     const auto afterPassword = *accounts.accountById(alice.accountId);
@@ -743,7 +729,7 @@ void AuthTest::profileSettingsValidateAndPersistSecurely()
     QVERIFY(afterPassword.updatedAtUtcMs >= beforePassword.updatedAtUtcMs);
     QCOMPARE(auth.authenticate(QStringLiteral("alice_01"), QStringLiteral("AlicePass#2026"),
                                AccountRole::User).status, AuthStatus::InvalidCredentials);
-    QCOMPARE(auth.authenticate(QStringLiteral("alice_01"), QStringLiteral("NewAlicePass#2026"),
+    QCOMPARE(auth.authenticate(QStringLiteral("alice_01"), QStringLiteral("Abc123"),
                                AccountRole::User).status, AuthStatus::Ok);
 
     const QStringList badPhones = {
@@ -892,8 +878,8 @@ void AuthTest::accountSettingsUiSavesProfileAndLogsOut()
     QCOMPARE(newPassword->echoMode(), QLineEdit::Password);
     QCOMPARE(confirmPassword->echoMode(), QLineEdit::Password);
     currentPassword->setText(QStringLiteral("WrongPass#2026"));
-    newPassword->setText(QStringLiteral("NewAlicePass#2026"));
-    confirmPassword->setText(QStringLiteral("NewAlicePass#2026"));
+    newPassword->setText(QStringLiteral("Abc123"));
+    confirmPassword->setText(QStringLiteral("Abc123"));
     QTest::mouseClick(savePassword, Qt::LeftButton);
     QCOMPARE(passwordMessage->text(), QStringLiteral("当前密码不正确。"));
     QVERIFY(!currentPassword->text().isEmpty());
@@ -902,8 +888,8 @@ void AuthTest::accountSettingsUiSavesProfileAndLogsOut()
     newPassword->setText(QStringLiteral("short"));
     confirmPassword->setText(QStringLiteral("short"));
     QTest::mouseClick(savePassword, Qt::LeftButton);
-    QCOMPARE(passwordMessage->text(), QStringLiteral("新密码长度需为 8–128 位。"));
-    newPassword->setText(QStringLiteral("NewAlicePass#2026"));
+    QCOMPARE(passwordMessage->text(), QStringLiteral("新密码长度需为 6–128 位。"));
+    newPassword->setText(QStringLiteral("Abc123"));
     confirmPassword->setText(QStringLiteral("NewAlicePass#2027"));
     QTest::mouseClick(savePassword, Qt::LeftButton);
     QCOMPARE(passwordMessage->text(), QStringLiteral("两次输入的新密码不一致。"));
@@ -912,8 +898,8 @@ void AuthTest::accountSettingsUiSavesProfileAndLogsOut()
     QTest::mouseClick(savePassword, Qt::LeftButton);
     QCOMPARE(passwordMessage->text(), QStringLiteral("新密码不能与当前密码相同。"));
     QCOMPARE(profileChangedSpy.count(), 1);
-    newPassword->setText(QStringLiteral("NewAlicePass#2026"));
-    confirmPassword->setText(QStringLiteral("NewAlicePass#2026"));
+    newPassword->setText(QStringLiteral("Abc123"));
+    confirmPassword->setText(QStringLiteral("Abc123"));
     QTest::mouseClick(savePassword, Qt::LeftButton);
     QCOMPARE(passwordMessage->text(), QStringLiteral("密码已更新，下次登录请使用新密码。"));
     QCOMPARE(currentPassword->text(), QString());
@@ -990,7 +976,7 @@ void AuthTest::accountSettingsUiSavesProfileAndLogsOut()
     QCOMPARE(login->messageLabel()->text(), QStringLiteral("ID或密码错误"));
     QVERIFY(controller.mainWindow() == nullptr);
     login->loginIdEdit()->setText(QStringLiteral("alice_01"));
-    login->passwordEdit()->setText(QStringLiteral("NewAlicePass#2026"));
+    login->passwordEdit()->setText(QStringLiteral("Abc123"));
     QTest::mouseClick(login->userLoginButton(), Qt::LeftButton);
     QTRY_VERIFY_WITH_TIMEOUT(controller.mainWindow() != nullptr, 5000);
     MainWindow *secondMain = controller.mainWindow();

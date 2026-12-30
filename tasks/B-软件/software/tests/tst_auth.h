@@ -16,7 +16,7 @@ private slots:
     void credentialsAreSaltedAndNotStoredInPlaintext();
     void loginRequiresCorrectPasswordRoleAndActiveAccount();
     void loginUiShowsRequiredFieldsButtonsAndFailureText();
-    void loginUiEntersExistingProgramForBothRoles();
+    void firstUserCanRegisterAndEnterWorkspace();
     void profileMigrationBackfillsNicknameFromLoginId();
     void profileSettingsValidateAndPersistSecurely();
     void accountSettingsUiSavesProfileAndLogsOut();

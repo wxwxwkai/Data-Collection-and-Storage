@@ -11,8 +11,6 @@ namespace pulselab::services {
 
 namespace {
 
-constexpr int kMinimumPasswordLength = 8;
-constexpr int kMaximumPasswordLength = 128;
 constexpr int kMaximumNicknameCodePoints = 24;
 
 QString storageRole(AccountRole role)
@@ -114,13 +112,6 @@ AuthResult AuthService::registerAccount(const QString &loginId, const QString &p
             return failure(AuthStatus::AdministratorExists, normalizedId, role);
         }
     } else {
-        const qint64 admins = m_repository.accountCountByRole(QStringLiteral("ADMIN"), &error);
-        if (error.isError() || admins < 0) {
-            return storageFailure();
-        }
-        if (admins == 0) {
-            return failure(AuthStatus::SetupRequired, normalizedId, role);
-        }
         if (m_repository.accountByLoginId(normalizedId, &error).has_value()) {
             return failure(error.isError() ? AuthStatus::StorageError : AuthStatus::DuplicateId,
                            normalizedId, role);

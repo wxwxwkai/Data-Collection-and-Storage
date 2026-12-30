@@ -3,7 +3,7 @@
 #include "services/monitoring_service.h"
 #include "services/monitoring_analytics.h"
 #include "services/subject_device_service.h"
-#include "ui/main_window.h"
+#include "ui/application_controller.h"
 #include "ui/theme.h"
 #include <QApplication>
 #include <QDateTime>
@@ -13,6 +13,7 @@
 #include <QDesktopServices>
 #include <QUrl>
 #include <QPushButton>
+#include <QShortcut>
 #include <QTimer>
 
 int main(int argc,char **argv)
@@ -25,6 +26,7 @@ int main(int argc,char **argv)
     storage::StorageError err;
     auto db=storage::Database::open(storage::StorageLocations::fromRoot(root),&err);
     if(!db){QMessageBox::critical(nullptr,"教学库",err.message);return 1;}
+    services::AuthService auth(*db);
     services::SubjectDeviceService directory(*db);
     services::AcquisitionService acquisition(*db);
     services::MonitoringService monitoring(*db);
@@ -43,28 +45,36 @@ int main(int argc,char **argv)
         config.hrWindowMs=6000;
         if(!acquisition.saveConfig(config,now,"实板六秒预热与校准参数").ok)return 3;
     }
-    ui::MainWindow window(&directory,&acquisition,&monitoring,&alerts,&history,&reports);
-    window.setAccountBadge("教学联调","独立本地库");
-    window.setWindowTitle("脉迹 PulseLab · ESP32 实板联调 · 独立教学库");
-    // 独立联调版不使用登录账号，侧栏入口打开本机教学数据目录。
-    if(auto *badge=window.findChild<QPushButton*>("userMenuButton")){
-        badge->setToolTip("打开本地教学数据目录");
-        badge->setAccessibleDescription("打开本地教学数据目录");
-    }
-    QObject::connect(&window,&ui::MainWindow::accountMenuRequested,&window,[&]{
-        if(!QDesktopServices::openUrl(QUrl::fromLocalFile(root)))window.showToast("无法打开教学数据目录");
+    ui::ApplicationController controller(auth, &directory, &acquisition, &monitoring,
+                                         &alerts, &history, &reports);
+    controller.loginWindow()->setWindowTitle("脉迹 PulseLab · 实板联调登录 · 独立教学库");
+    const auto args = app.arguments();
+    bool previewPending = args.size() == 3 && args[1] == "--preview";
+    QObject::connect(&controller, &ui::ApplicationController::signedIn, &app, [&] {
+        auto *window = controller.mainWindow();
+        window->setWindowTitle("脉迹 PulseLab · ESP32 实板联调 · 独立教学库");
+        // 账号按钮用于管理账号和退出登录，快捷键保留教学目录入口。
+        auto *openFolder = new QShortcut(QKeySequence("Ctrl+Shift+D"), window);
+        QObject::connect(openFolder, &QShortcut::activated, window, [window, root] {
+            if (!QDesktopServices::openUrl(QUrl::fromLocalFile(root)))
+                window->showToast("无法打开教学数据目录");
+        });
+        window->navigateTo(2);
+        auto *devices = window->findChild<QComboBox*>("monitoringDeviceCombo");
+        auto *port = window->findChild<QComboBox*>("hardwarePort");
+        auto *preview = window->findChild<QPushButton*>("monitoringStartButton");
+        if (!devices || !port || !preview) {
+            app.exit(4);
+            return;
+        }
+        devices->setCurrentIndex(devices->findData(-2));
+        window->showMaximized();
+        if (previewPending) {
+            previewPending = false;
+            port->setCurrentText(args[2]);
+            QTimer::singleShot(450, preview, &QPushButton::click);
+        }
     });
-    window.navigateTo(2);
-    auto *devices=window.findChild<QComboBox*>("monitoringDeviceCombo");
-    auto *port=window.findChild<QComboBox*>("hardwarePort");
-    auto *preview=window.findChild<QPushButton*>("monitoringStartButton");
-    if(!devices || !port || !preview)return 4;
-    devices->setCurrentIndex(devices->findData(-2));
-    window.showMaximized();
-    const auto args=app.arguments();
-    if(args.size()==3 && args[1]=="--preview"){
-        port->setCurrentText(args[2]);
-        QTimer::singleShot(450,preview,&QPushButton::click);
-    }
+    controller.start();
     return app.exec();
 }

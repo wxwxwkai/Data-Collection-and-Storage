@@ -86,15 +86,11 @@ QString registrationErrorText(services::AuthStatus status)
     case services::AuthStatus::InvalidId:
         return QStringLiteral("ID 需为 3–32 位字母、数字、下划线、点或短横线。");
     case services::AuthStatus::InvalidPassword:
-        return QStringLiteral("密码长度需为 8–128 位。");
+        return QStringLiteral("密码长度需为 %1–%2 位。").arg(services::kMinimumPasswordLength).arg(services::kMaximumPasswordLength);
     case services::AuthStatus::PasswordMismatch:
         return QStringLiteral("两次输入的密码不一致。");
     case services::AuthStatus::DuplicateId:
         return QStringLiteral("该 ID 已存在，请换一个。");
-    case services::AuthStatus::AdministratorExists:
-        return QStringLiteral("管理员账号已存在，请直接登录。");
-    case services::AuthStatus::SetupRequired:
-        return QStringLiteral("请先创建管理员账号。");
     case services::AuthStatus::StorageError:
         return QStringLiteral("账号保存失败，请稍后重试。");
     default:
@@ -105,16 +101,12 @@ QString registrationErrorText(services::AuthStatus status)
 class AccountRegistrationDialog final : public QDialog {
 public:
     AccountRegistrationDialog(services::AuthService &auth,
-                              services::AccountRole role,
                               QWidget *parent)
         : QDialog(parent)
         , m_auth(auth)
-        , m_role(role)
     {
-        const bool admin = role == services::AccountRole::Admin;
         setObjectName(QStringLiteral("accountDialog"));
-        setWindowTitle(admin ? QStringLiteral("创建管理员账号")
-                             : QStringLiteral("注册用户账号"));
+        setWindowTitle(QStringLiteral("注册用户账号"));
         setWindowIcon(theme::icon(QStringLiteral("heart-pulse"),
                                   QColor(QStringLiteral("#2E6BFF")), 32));
         setModal(true);
@@ -130,19 +122,16 @@ public:
         layout->setContentsMargins(34, 30, 34, 28);
         layout->setSpacing(0);
 
-        auto *eyebrow = makeLabel(admin ? QStringLiteral("首次使用 · 本机管理员")
-                                        : QStringLiteral("新用户 · 本机账号"),
+        auto *eyebrow = makeLabel(QStringLiteral("新用户 · 本机账号"),
                                   QStringLiteral("authDialogEyebrow"), card);
         layout->addWidget(eyebrow);
         layout->addSpacing(8);
-        auto *title = makeLabel(admin ? QStringLiteral("创建管理员账号")
-                                      : QStringLiteral("注册用户账号"),
+        auto *title = makeLabel(QStringLiteral("注册用户账号"),
                                 QStringLiteral("authDialogTitle"), card);
         layout->addWidget(title);
         layout->addSpacing(8);
         auto *subtitle = makeLabel(
-            admin ? QStringLiteral("首次使用请创建管理员账号，并妥善保管登录 ID 和密码。")
-                  : QStringLiteral("创建后，请返回登录页点击右侧“用户登录”。"),
+            QStringLiteral("注册成功后，请使用新设置的密码登录。"),
             QStringLiteral("authDialogSubtitle"), card);
         subtitle->setWordWrap(true);
         subtitle->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
@@ -170,11 +159,11 @@ public:
 
         m_id = addField(QStringLiteral("ID"), QStringLiteral("设置 3–32 位登录 ID"),
                         QStringLiteral("registrationIdEdit"), 32);
-        m_password = addField(QStringLiteral("密码"), QStringLiteral("设置 8–128 位密码"),
-                              QStringLiteral("registrationPasswordEdit"), 128);
+        m_password = addField(QStringLiteral("密码"), QStringLiteral("设置 %1–%2 位密码").arg(services::kMinimumPasswordLength).arg(services::kMaximumPasswordLength),
+                              QStringLiteral("registrationPasswordEdit"), services::kMaximumPasswordLength);
         m_password->setEchoMode(QLineEdit::Password);
         m_confirmation = addField(QStringLiteral("确认密码"), QStringLiteral("再次输入密码"),
-                                  QStringLiteral("registrationConfirmEdit"), 128);
+                                  QStringLiteral("registrationConfirmEdit"), services::kMaximumPasswordLength);
         m_confirmation->setEchoMode(QLineEdit::Password);
         layout->addSpacing(-4);
 
@@ -194,8 +183,7 @@ public:
         cancel->setProperty("variant", QStringLiteral("secondary"));
         cancel->setFixedHeight(48);
         cancel->setCursor(Qt::PointingHandCursor);
-        auto *submit = new QPushButton(admin ? QStringLiteral("创建管理员账号")
-                                             : QStringLiteral("创建用户账号"), card);
+        auto *submit = new QPushButton(QStringLiteral("创建用户账号"), card);
         submit->setObjectName(QStringLiteral("registrationSubmitButton"));
         submit->setProperty("variant", QStringLiteral("primary"));
         submit->setFixedHeight(48);
@@ -220,10 +208,7 @@ private:
     void submit()
     {
         const services::AuthResult result =
-            m_role == services::AccountRole::Admin
-                ? m_auth.bootstrapAdministrator(m_id->text(), m_password->text(),
-                                                m_confirmation->text())
-                : m_auth.registerUser(m_id->text(), m_password->text(), m_confirmation->text());
+            m_auth.registerUser(m_id->text(), m_password->text(), m_confirmation->text());
         if (!result.succeeded()) {
             m_message->setText(registrationErrorText(result.status));
             m_message->setStyleSheet(QStringLiteral("color: #D45460; font-weight: 600;"));
@@ -239,7 +224,6 @@ private:
     }
 
     services::AuthService &m_auth;
-    services::AccountRole m_role;
     QLineEdit *m_id = nullptr;
     QLineEdit *m_password = nullptr;
     QLineEdit *m_confirmation = nullptr;
@@ -336,7 +320,7 @@ LoginWindow::LoginWindow(services::AuthService &auth, QWidget *parent)
     cardLayout->addSpacing(18);
     cardLayout->addWidget(makeLabel(QStringLiteral("欢迎登录"), QStringLiteral("authTitle"), card));
     cardLayout->addSpacing(7);
-    cardLayout->addWidget(makeLabel(QStringLiteral("请输入 ID 和密码，选择对应的登录入口。"),
+    cardLayout->addWidget(makeLabel(QStringLiteral("请输入用户 ID 和密码。"),
                                     QStringLiteral("authSubtitle"), card));
     cardLayout->addSpacing(25);
 
@@ -362,7 +346,7 @@ LoginWindow::LoginWindow(services::AuthService &auth, QWidget *parent)
                           QStringLiteral("loginIdEdit"), 32);
     cardLayout->addSpacing(16);
     m_password = makeField(QStringLiteral("密码"), QStringLiteral("请输入密码"),
-                           QStringLiteral("passwordEdit"), 128);
+                           QStringLiteral("passwordEdit"), services::kMaximumPasswordLength);
     m_password->setEchoMode(QLineEdit::Password);
     cardLayout->addSpacing(9);
 
@@ -374,30 +358,20 @@ LoginWindow::LoginWindow(services::AuthService &auth, QWidget *parent)
     cardLayout->addWidget(m_message);
     cardLayout->addSpacing(13);
 
-    auto *buttonRow = new QHBoxLayout;
-    buttonRow->setContentsMargins(0, 0, 0, 0);
-    buttonRow->setSpacing(12);
-    m_adminButton = new QPushButton(QStringLiteral("管理员登录"), card);
-    m_adminButton->setObjectName(QStringLiteral("adminLoginButton"));
-    m_adminButton->setFixedHeight(53);
-    m_adminButton->setCursor(Qt::PointingHandCursor);
-    m_adminButton->setFocusPolicy(Qt::StrongFocus);
     m_userButton = new QPushButton(QStringLiteral("用户登录"), card);
     m_userButton->setObjectName(QStringLiteral("userLoginButton"));
     m_userButton->setFixedHeight(53);
     m_userButton->setCursor(Qt::PointingHandCursor);
     m_userButton->setFocusPolicy(Qt::StrongFocus);
     m_userButton->setDefault(true);
-    buttonRow->addWidget(m_adminButton, 1);
-    buttonRow->addWidget(m_userButton, 1);
-    cardLayout->addLayout(buttonRow);
+    cardLayout->addWidget(m_userButton);
     cardLayout->addSpacing(20);
 
-    m_modeLabel = makeLabel(QString(), QStringLiteral("authModeLabel"), card);
-    m_modeLabel->setAlignment(Qt::AlignCenter);
-    cardLayout->addWidget(m_modeLabel);
+    auto *modeLabel = makeLabel(QStringLiteral("还没有用户账号？"), QStringLiteral("authModeLabel"), card);
+    modeLabel->setAlignment(Qt::AlignCenter);
+    cardLayout->addWidget(modeLabel);
     cardLayout->addSpacing(2);
-    m_registrationButton = new QPushButton(card);
+    m_registrationButton = new QPushButton(QStringLiteral("注册用户账号"), card);
     m_registrationButton->setObjectName(QStringLiteral("registerLinkButton"));
     m_registrationButton->setCursor(Qt::PointingHandCursor);
     m_registrationButton->setFixedHeight(30);
@@ -405,22 +379,16 @@ LoginWindow::LoginWindow(services::AuthService &auth, QWidget *parent)
     cardLayout->addWidget(m_registrationButton, 0, Qt::AlignHCenter);
 
     setTabOrder(m_loginId, m_password);
-    setTabOrder(m_password, m_adminButton);
-    setTabOrder(m_adminButton, m_userButton);
+    setTabOrder(m_password, m_userButton);
     setTabOrder(m_userButton, m_registrationButton);
 
-    connect(m_adminButton, &QPushButton::clicked, this,
-            [this] { attemptLogin(services::AccountRole::Admin); });
-    connect(m_userButton, &QPushButton::clicked, this,
-            [this] { attemptLogin(services::AccountRole::User); });
+    connect(m_userButton, &QPushButton::clicked, this, &LoginWindow::attemptLogin);
     connect(m_registrationButton, &QPushButton::clicked, this, &LoginWindow::openRegistration);
     connect(m_loginId, &QLineEdit::textEdited, this, &LoginWindow::clearMessage);
     connect(m_password, &QLineEdit::textEdited, this, &LoginWindow::clearMessage);
     connect(m_loginId, &QLineEdit::returnPressed, this, [this] { m_password->setFocus(); });
-    connect(m_password, &QLineEdit::returnPressed, this,
-            [this] { attemptLogin(services::AccountRole::User); });
+    connect(m_password, &QLineEdit::returnPressed, this, &LoginWindow::attemptLogin);
 
-    refreshAccountMode();
     m_loginId->setFocus();
 }
 
@@ -435,7 +403,6 @@ void LoginWindow::resetAfterLogout()
     m_loginId->clear();
     m_password->clear();
     clearMessage();
-    refreshAccountMode();
     m_loginId->setFocus();
 }
 
@@ -447,16 +414,7 @@ void LoginWindow::setMessage(const QString &text, bool error)
                                  : QStringLiteral("color: #0D9079; font-weight: 600;"));
 }
 
-void LoginWindow::refreshAccountMode()
-{
-    const bool hasAdmin = m_auth.hasAdministrator();
-    m_modeLabel->setText(hasAdmin ? QStringLiteral("还没有用户账号？")
-                                  : QStringLiteral("首次使用，尚未创建管理员账号"));
-    m_registrationButton->setText(hasAdmin ? QStringLiteral("注册用户账号")
-                                           : QStringLiteral("创建管理员账号"));
-}
-
-void LoginWindow::attemptLogin(services::AccountRole role)
+void LoginWindow::attemptLogin()
 {
     clearMessage();
     const QString loginId = m_loginId->text();
@@ -469,7 +427,7 @@ void LoginWindow::attemptLogin(services::AccountRole role)
     }
 
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const services::AuthResult result = m_auth.authenticate(loginId, password, role);
+    const services::AuthResult result = m_auth.authenticate(loginId, password, services::AccountRole::User);
     QApplication::restoreOverrideCursor();
     m_password->clear();
     if (result.succeeded()) {
@@ -486,36 +444,13 @@ void LoginWindow::attemptLogin(services::AccountRole role)
 
 void LoginWindow::openRegistration()
 {
-    if (m_auth.hasAdministrator()) {
-        openUserRegistration();
-    } else {
-        openAdminSetup();
-    }
-}
-
-void LoginWindow::openAdminSetup()
-{
-    AccountRegistrationDialog dialog(m_auth, services::AccountRole::Admin, this);
+    AccountRegistrationDialog dialog(m_auth, this);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
     m_loginId->setText(dialog.registeredLoginId());
     m_password->clear();
-    setMessage(QStringLiteral("管理员账号已创建，请使用左侧“管理员登录”"), false);
-    refreshAccountMode();
-    m_password->setFocus();
-}
-
-void LoginWindow::openUserRegistration()
-{
-    AccountRegistrationDialog dialog(m_auth, services::AccountRole::User, this);
-    if (dialog.exec() != QDialog::Accepted) {
-        return;
-    }
-    m_loginId->setText(dialog.registeredLoginId());
-    m_password->clear();
-    setMessage(QStringLiteral("用户账号已创建，请使用右侧“用户登录”"), false);
-    refreshAccountMode();
+    setMessage(QStringLiteral("用户账号已创建，请输入密码登录。"), false);
     m_password->setFocus();
 }
 

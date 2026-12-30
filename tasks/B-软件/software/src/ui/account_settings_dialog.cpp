@@ -34,7 +34,7 @@ QLineEdit *makeInput(const QString &objectName, const QString &placeholder,
     edit->setObjectName(objectName);
     edit->setPlaceholderText(placeholder);
     edit->setFixedHeight(46);
-    edit->setMaxLength(128);
+    edit->setMaxLength(services::kMaximumPasswordLength);
     if (password) {
         edit->setEchoMode(QLineEdit::Password);
     }
@@ -261,7 +261,7 @@ QWidget *AccountSettingsDialog::createPasswordPage()
     layout->addWidget(makeFieldLabel(QStringLiteral("新密码"), page));
     layout->addSpacing(5);
     m_newPasswordEdit = makeInput(QStringLiteral("settingsNewPasswordEdit"),
-                                  QStringLiteral("8–128 位，请勿使用旧密码"), true, page);
+                                  QStringLiteral("%1–%2 位，请勿使用旧密码").arg(services::kMinimumPasswordLength).arg(services::kMaximumPasswordLength), true, page);
     layout->addWidget(m_newPasswordEdit);
     layout->addSpacing(10);
 
@@ -384,7 +384,7 @@ void AccountSettingsDialog::savePassword()
             text = QStringLiteral("当前密码不正确。");
             break;
         case services::ProfileStatus::InvalidNewPassword:
-            text = QStringLiteral("新密码长度需为 8–128 位。");
+            text = QStringLiteral("新密码长度需为 %1–%2 位。").arg(services::kMinimumPasswordLength).arg(services::kMaximumPasswordLength);
             break;
         case services::ProfileStatus::PasswordMismatch:
             text = QStringLiteral("两次输入的新密码不一致。");

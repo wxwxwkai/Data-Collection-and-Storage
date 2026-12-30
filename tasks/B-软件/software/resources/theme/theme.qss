@@ -646,29 +646,6 @@ QLineEdit[authField="true"]:focus {
     padding: 0 15px;
 }
 
-QPushButton#adminLoginButton {
-    background-color: #F1F6FF;
-    color: #245CCB;
-    border: 1px solid #C9DCF8;
-    border-radius: 14px;
-    padding: 0 10px;
-    font-size: 15px;
-    font-weight: 700;
-}
-
-QPushButton#adminLoginButton:hover {
-    background-color: #E6F0FF;
-    border-color: #A6C4F4;
-}
-
-QPushButton#adminLoginButton:pressed {
-    background-color: #D8E8FF;
-}
-
-QPushButton#adminLoginButton:focus {
-    border: 2px solid #7EA8F5;
-}
-
 QPushButton#userLoginButton {
     background-color: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0.6,
                                       stop: 0 #2F6BFF, stop: 0.58 #2A8DF2, stop: 1 #1CB2C6);

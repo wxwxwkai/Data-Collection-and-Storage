@@ -7,6 +7,9 @@
 
 namespace pulselab::services {
 
+inline constexpr int kMinimumPasswordLength = 6;
+inline constexpr int kMaximumPasswordLength = 128;
+
 enum class AccountRole {
     User,
     Admin
@@ -14,7 +17,6 @@ enum class AccountRole {
 
 enum class AuthStatus {
     Ok,
-    SetupRequired,
     InvalidId,
     InvalidPassword,
     PasswordMismatch,
@@ -61,11 +63,7 @@ struct ProfileResult {
     bool succeeded() const { return status == ProfileStatus::Ok; }
 };
 
-/**
- * Local-only application accounts. Bootstrap creates the first administrator;
- * thereafter users can self-register, but self-registration can never create
- * another administrator. Both roles reach the same teaching workspace.
- */
+// 普通用户可直接注册，保留旧管理员账号的服务接口。
 class AuthService final {
 public:
     explicit AuthService(storage::Database &database);

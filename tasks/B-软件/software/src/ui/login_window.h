@@ -22,7 +22,6 @@ public:
 
     QLineEdit *loginIdEdit() const { return m_loginId; }
     QLineEdit *passwordEdit() const { return m_password; }
-    QPushButton *adminLoginButton() const { return m_adminButton; }
     QPushButton *userLoginButton() const { return m_userButton; }
     QPushButton *registrationButton() const { return m_registrationButton; }
     QLabel *messageLabel() const { return m_message; }
@@ -37,19 +36,14 @@ signals:
                        qint64 accountId);
 
 private:
-    void attemptLogin(services::AccountRole role);
+    void attemptLogin();
     void setMessage(const QString &text, bool error);
-    void refreshAccountMode();
-    void openAdminSetup();
-    void openUserRegistration();
 
     services::AuthService &m_auth;
     QLineEdit *m_loginId = nullptr;
     QLineEdit *m_password = nullptr;
-    QPushButton *m_adminButton = nullptr;
     QPushButton *m_userButton = nullptr;
     QPushButton *m_registrationButton = nullptr;
-    QLabel *m_modeLabel = nullptr;
     QLabel *m_message = nullptr;
 };
 
