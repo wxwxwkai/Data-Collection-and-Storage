@@ -1303,15 +1303,22 @@ QComboBox[connectionField="true"]::down-arrow {
     height: 12px;
 }
 
-QComboBox[connectionField="true"] QAbstractItemView {
+/* 弹层可能在设置字段属性前创建，基础配色须独立于字段属性。 */
+QComboBox QAbstractItemView {
     background-color: #FFFFFF;
     color: #213A5C;
     border: 1px solid #D6E3F4;
-    border-radius: 8px;
     outline: 0;
     padding: 4px;
+}
+
+QComboBox, QComboBox QAbstractItemView {
     selection-background-color: #E6F1FF;
     selection-color: #1D58CA;
+}
+
+QComboBox[connectionField="true"] QAbstractItemView {
+    border-radius: 8px;
 }
 
 QLabel[role="connReadonly"] {
@@ -1545,16 +1552,6 @@ QDoubleSpinBox[workspaceField="true"]:disabled {
     background-color: #F0F4F9;
     border-color: #E2EAF4;
     color: #9AAAC0;
-}
-
-QComboBox[workspaceField="true"] QAbstractItemView {
-    background-color: #FFFFFF;
-    color: #213A5C;
-    border: 1px solid #D6E3F4;
-    outline: 0;
-    padding: 4px;
-    selection-background-color: #E6F1FF;
-    selection-color: #1D58CA;
 }
 
 QCheckBox {
