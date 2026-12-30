@@ -71,6 +71,7 @@ struct ProfileResult {
 class AuthService final {
 public:
     explicit AuthService(storage::Database &database);
+    bool setWorkspaceAccount(qint64 accountId);
 
     AuthResult bootstrapAdministrator(const QString &loginId,
                                       const QString &password,

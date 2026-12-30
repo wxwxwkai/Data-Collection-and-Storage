@@ -157,7 +157,7 @@ QVector<AlertListItem> AlertService::list(storage::AlertStatusFilter status,
     QSqlQuery meta(m_database.connection());
     if (!meta.prepare(QStringLiteral(
             "SELECT su.alias, d.display_name, s.origin, s.input_mode,s.subject_id,s.device_id "
-            "FROM sessions s JOIN subjects su ON su.id=s.subject_id "
+            "FROM visible_sessions s JOIN subjects su ON su.id=s.subject_id "
             "JOIN devices d ON d.id=s.device_id WHERE s.id=?"))) {
         return fail(meta.lastError().text());
     }
@@ -296,7 +296,7 @@ QVector<BoardSession> HistoryService::measurements(qint64 id,QString *error) con
                max(r.heart_rate_bpm),avg(r.quality_score),
                (SELECT count(*) FROM raw_samples a WHERE a.session_id=s.id),
                (SELECT sum(missing_to_seq-missing_from_seq+1) FROM acquisition_gaps g WHERE g.session_id=s.id),b.active_ms
-        FROM sessions s LEFT JOIN board_measurements b ON b.session_id=s.id JOIN devices d ON d.id=s.device_id JOIN subjects u ON u.id=s.subject_id
+        FROM visible_sessions s LEFT JOIN board_measurements b ON b.session_id=s.id JOIN devices d ON d.id=s.device_id JOIN subjects u ON u.id=s.subject_id
         JOIN config_snapshots c ON c.id=s.config_snapshot_id
         LEFT JOIN processed_results r ON r.session_id=s.id
         WHERE s.origin='REAL' AND (?=0 OR s.id=?) AND s.ended_at_utc_ms IS NOT NULL
@@ -325,7 +325,7 @@ QVector<BoardSample> HistoryService::waveform(qint64 id,qint64 start,qint64 end,
     QSqlQuery q(m_database.connection());
     q.prepare(R"SQL(
         SELECT a.sampled_at_utc_ms,a.source_seq,a.raw_adc,p.filtered_value
-        FROM raw_samples a JOIN sessions s ON s.id=a.session_id
+        FROM raw_samples a JOIN visible_sessions s ON s.id=a.session_id
         LEFT JOIN processed_samples p ON p.raw_sample_id=a.id AND p.session_id=s.id
         WHERE s.origin='REAL' AND s.id=? AND a.sampled_at_utc_ms>=? AND a.sampled_at_utc_ms<?
         ORDER BY a.sampled_at_utc_ms,a.id LIMIT 6500
@@ -346,7 +346,7 @@ QVector<BoardEvent> HistoryService::events(qint64 from,qint64 to,QString *error)
 {
     QSqlQuery q(m_database.connection());
     q.prepare("SELECT s.id,e.stamp,u.alias,e.category,e.detail,e.id,e.confirmed_at "
-              "FROM board_events e JOIN sessions s ON s.id=e.session_id JOIN subjects u ON u.id=s.subject_id "
+              "FROM board_events e JOIN visible_sessions s ON s.id=e.session_id JOIN subjects u ON u.id=s.subject_id "
               "WHERE s.origin='REAL' AND e.stamp>=? AND e.stamp<? ORDER BY e.stamp DESC");
     q.addBindValue(from);q.addBindValue(to);
     if(!q.exec()){setError(error,q.lastError().text());return {};}
@@ -361,7 +361,7 @@ bool AlertService::confirmEvent(qint64 event,const QString &name)
 {
     QSqlQuery q(m_database.connection());
     q.prepare("UPDATE board_events SET confirmed_at=?,confirmed_by=? WHERE id=? AND confirmed_at IS NULL "
-              "AND session_id IN (SELECT id FROM sessions WHERE origin='REAL')");
+              "AND session_id IN (SELECT id FROM visible_sessions WHERE origin='REAL')");
     q.addBindValue(QDateTime::currentMSecsSinceEpoch());q.addBindValue(name);q.addBindValue(event);
     return q.exec() && q.numRowsAffected()==1;
 }
@@ -405,7 +405,7 @@ bool HistoryService::query(const HistoryFilter &filter, HistorySummary *result, 
     }
     QSqlQuery query(m_database.connection());
     const QString where = QStringLiteral(
-        " FROM processed_results pr JOIN sessions s ON s.id=pr.session_id "
+        " FROM processed_results pr JOIN visible_sessions s ON s.id=pr.session_id "
         "JOIN subjects su ON su.id=s.subject_id JOIN devices d ON d.id=s.device_id "
         "LEFT JOIN config_snapshots cs ON cs.id=pr.config_snapshot_id "
         "WHERE pr.computed_at_utc_ms >= ? AND pr.computed_at_utc_ms < ? AND s.origin = ? "
@@ -499,7 +499,7 @@ bool HistoryService::query(const HistoryFilter &filter, HistorySummary *result, 
             "s.input_mode, g.started_at_utc_ms, g.ended_at_utc_ms, g.after_sample_id, "
             "g.missing_from_seq, g.missing_to_seq, g.kind, g.detail, s.config_snapshot_id, cs.version_no, "
             "s.algorithm_version, s.firmware_version, s.protocol_version "
-            "FROM acquisition_gaps g JOIN sessions s ON s.id=g.session_id "
+            "FROM acquisition_gaps g JOIN visible_sessions s ON s.id=g.session_id "
             "JOIN subjects su ON su.id=s.subject_id JOIN devices d ON d.id=s.device_id "
             "LEFT JOIN config_snapshots cs ON cs.id=s.config_snapshot_id "
             "WHERE MAX(COALESCE(g.ended_at_utc_ms, g.started_at_utc_ms), g.started_at_utc_ms + 1) > ? AND g.started_at_utc_ms < ? AND s.origin=? "
@@ -546,7 +546,7 @@ bool HistoryService::query(const HistoryFilter &filter, HistorySummary *result, 
     for (HistoryPoint &point : result->points) {
         QSqlQuery bucketGap(m_database.connection());
         bucketGap.prepare(QStringLiteral(
-            "SELECT COUNT(*) FROM acquisition_gaps g JOIN sessions s ON s.id=g.session_id "
+            "SELECT COUNT(*) FROM acquisition_gaps g JOIN visible_sessions s ON s.id=g.session_id "
             "WHERE s.origin=? AND (? = 0 OR s.subject_id = ?) AND (? = 0 OR s.device_id = ?) "
             "AND (? = 0 OR s.id = ?) AND g.started_at_utc_ms < ? "
             "AND MAX(COALESCE(g.ended_at_utc_ms, g.started_at_utc_ms), g.started_at_utc_ms + 1) > ?"));
@@ -630,7 +630,7 @@ bool HistoryService::rawWindow(const HistoryDetail &detail, QVector<storage::Raw
     if (!query.prepare(QStringLiteral(
             "SELECT id, session_id, source_seq, sampled_at_utc_ms, device_time_raw, "
             "received_at_utc_ms, raw_adc, device_status_raw FROM raw_samples "
-            "WHERE session_id=? AND id BETWEEN ? AND ? ORDER BY id"))) {
+            "WHERE session_id=? AND session_id IN (SELECT id FROM visible_sessions) AND id BETWEEN ? AND ? ORDER BY id"))) {
         setError(error, query.lastError().text());
         return false;
     }
@@ -1007,7 +1007,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
             }
             QSqlQuery incidents(m_database.connection());
             incidents.prepare("SELECT e.stamp,u.alias,e.category,e.detail,e.confirmed_at FROM board_events e "
-                "JOIN sessions s ON s.id=e.session_id JOIN subjects u ON u.id=s.subject_id "
+                "JOIN visible_sessions s ON s.id=e.session_id JOIN subjects u ON u.id=s.subject_id "
                 "WHERE e.stamp>=? AND e.stamp<? AND s.origin='REAL' AND (?=0 OR s.subject_id=?) "
                 "AND (?=0 OR s.device_id=?) AND (?=0 OR s.id=?) ORDER BY e.stamp");
             for(qint64 v:{filter.fromUtcMs,filter.toUtcMs,filter.subjectId,filter.subjectId,
@@ -1082,7 +1082,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
             "rs.received_at_utc_ms, rs.source_seq, rs.raw_adc, d.device_code, rs.sampled_at_utc_ms, "
             "rs.received_at_utc_ms, s.config_snapshot_id, cs.version_no, s.algorithm_version, "
             "s.firmware_version, s.protocol_version, s.status FROM raw_samples rs "
-            "JOIN sessions s ON s.id=rs.session_id JOIN subjects su ON su.id=s.subject_id "
+            "JOIN visible_sessions s ON s.id=rs.session_id JOIN subjects su ON su.id=s.subject_id "
             "JOIN devices d ON d.id=s.device_id JOIN config_snapshots cs ON cs.id=s.config_snapshot_id "
             "WHERE rs.received_at_utc_ms>=? AND rs.received_at_utc_ms<? "
             "AND s.origin=? AND (?=0 OR s.subject_id=?) AND (?=0 OR s.device_id=?) AND (?=0 OR s.id=?) "
@@ -1112,7 +1112,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                 "rs.sampled_at_utc_ms, rs.received_at_utc_ms, ps.computed_at_utc_ms, ps.config_snapshot_id, "
                 "cs.version_no, ps.algorithm_version, s.firmware_version, s.protocol_version, s.status "
                 "FROM processed_samples ps JOIN raw_samples rs ON rs.id=ps.raw_sample_id "
-                "JOIN sessions s ON s.id=ps.session_id JOIN subjects su ON su.id=s.subject_id "
+                "JOIN visible_sessions s ON s.id=ps.session_id JOIN subjects su ON su.id=s.subject_id "
                 "JOIN devices d ON d.id=s.device_id JOIN config_snapshots cs ON cs.id=ps.config_snapshot_id "
                 "WHERE ps.computed_at_utc_ms>=? AND ps.computed_at_utc_ms<? AND s.origin=? "
                 "AND (?=0 OR s.subject_id=?) AND (?=0 OR s.device_id=?) AND (?=0 OR s.id=?) ORDER BY ps.id"));
@@ -1146,7 +1146,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                 "rw_end.received_at_utc_ms, pr.computed_at_utc_ms, pr.window_start_sample_id, "
                 "pr.window_end_sample_id, rw_start.source_seq, rw_end.source_seq, pr.config_snapshot_id, "
                 "cs.version_no, pr.algorithm_version, s.firmware_version, s.protocol_version, s.status "
-                "FROM processed_results pr JOIN sessions s ON s.id=pr.session_id "
+                "FROM processed_results pr JOIN visible_sessions s ON s.id=pr.session_id "
                 "JOIN subjects su ON su.id=s.subject_id JOIN devices d ON d.id=s.device_id "
                 "JOIN raw_samples rw_start ON rw_start.id=pr.window_start_sample_id "
                 "JOIN raw_samples rw_end ON rw_end.id=pr.window_end_sample_id "
@@ -1197,7 +1197,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
                 "g.started_at_utc_ms, g.missing_from_seq, g.missing_to_seq, g.ended_at_utc_ms, "
                 "g.after_sample_id, g.kind, g.detail, d.device_code, s.config_snapshot_id, cs.version_no, "
                 "s.algorithm_version, s.firmware_version, s.protocol_version, s.status FROM acquisition_gaps g "
-                "JOIN sessions s ON s.id=g.session_id JOIN subjects su ON su.id=s.subject_id "
+                "JOIN visible_sessions s ON s.id=g.session_id JOIN subjects su ON su.id=s.subject_id "
                 "JOIN devices d ON d.id=s.device_id JOIN config_snapshots cs ON cs.id=s.config_snapshot_id "
                 "WHERE MAX(COALESCE(g.ended_at_utc_ms,g.started_at_utc_ms),g.started_at_utc_ms+1)>? AND g.started_at_utc_ms<? "
                 "AND s.origin=? AND (?=0 OR s.subject_id=?) AND (?=0 OR s.device_id=?) AND (?=0 OR s.id=?) ORDER BY g.id"));
@@ -1226,7 +1226,7 @@ bool ReportService::exportReport(const HistoryFilter &inputFilter, const QString
         if(writeError.isEmpty() && (kind=="CSV" || kind=="ALERTS")){
             q.prepare("SELECT s.id,u.alias,d.display_name,s.origin,s.input_mode,e.stamp,e.category,e.detail,"
                       "e.confirmed_by,e.confirmed_at,d.device_code,e.id FROM board_events e "
-                      "JOIN sessions s ON s.id=e.session_id JOIN subjects u ON u.id=s.subject_id "
+                      "JOIN visible_sessions s ON s.id=e.session_id JOIN subjects u ON u.id=s.subject_id "
                       "JOIN devices d ON d.id=s.device_id WHERE e.stamp>=? AND e.stamp<? AND s.origin='REAL' "
                       "AND (?=0 OR s.subject_id=?) AND (?=0 OR s.device_id=?) AND (?=0 OR s.id=?) ORDER BY e.stamp");
             for(qint64 v:{filter.fromUtcMs,filter.toUtcMs,filter.subjectId,filter.subjectId,

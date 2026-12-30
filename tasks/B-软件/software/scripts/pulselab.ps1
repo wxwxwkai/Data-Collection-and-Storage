@@ -149,7 +149,7 @@ switch ($Action) {
         exit $LASTEXITCODE
     }
     "test" {
-        foreach ($testTarget in @("tst_ui_smoke", "tst_auth", "tst_directory", "tst_acquisition", "tst_processing", "tst_storage")) {
+        foreach ($testTarget in @("tst_monitor_controls", "tst_ui_smoke", "tst_auth", "tst_directory", "tst_acquisition", "tst_processing", "tst_storage")) {
             Invoke-Build $testTarget
         }
         Enable-QtRuntime

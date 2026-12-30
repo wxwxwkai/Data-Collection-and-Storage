@@ -3,6 +3,8 @@
 #include "ui/account_settings_dialog.h"
 #include "ui/login_window.h"
 #include "ui/main_window.h"
+#include "services/monitoring_service.h"
+#include <QLabel>
 
 #include <QString>
 
@@ -36,6 +38,7 @@ ApplicationController::ApplicationController(services::AuthService &auth,
     , m_reports(reports)
     , m_loginWindow(new LoginWindow(auth))
 {
+    m_auth.setWorkspaceAccount(-1);
     connect(m_loginWindow.data(), &LoginWindow::authenticated,
             this, &ApplicationController::handleAuthenticated);
 }
@@ -74,6 +77,10 @@ void ApplicationController::handleAuthenticated(services::AccountRole role,
         return;
     }
 
+    if (!m_auth.setWorkspaceAccount(accountId)) {
+        m_loginWindow->messageLabel()->setText(QStringLiteral("无法加载账号权限，请重新登录。"));
+        return;
+    }
     m_activeRole = role;
     m_activeAccountId = accountId;
     m_activeLoginId = profile->loginId;
@@ -156,6 +163,8 @@ void ApplicationController::handleLogout()
         m_mainWindow = nullptr;
         mainWindow->close();
     }
+    if (m_monitoring) m_monitoring->resetAfterLogout();
+    m_auth.setWorkspaceAccount(-1);
     emit signedOut();
 }
 

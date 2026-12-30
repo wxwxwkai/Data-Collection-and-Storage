@@ -196,7 +196,8 @@ bool MonitoringService::startMonitoring(const MonitorRequest &request, QString *
         }
         return false;
     }
-    if ((!request.checkOnly && (request.subject.id < 1 || !request.subject.isActive))
+    if ((!request.checkOnly && (request.subject.id < 1 || !request.subject.isActive
+                                || !storage::StorageRepository(m_database).subject(request.subject.id)))
         || request.device.id < 1 || !request.device.isActive
         || request.device.origin != "REAL" || request.port.trimmed().isEmpty()
         || request.device.deviceCode != "PLS00001"
@@ -240,6 +241,16 @@ void MonitoringService::requestPause() { m_pauseRequested.store(true); }
 void MonitoringService::requestResume() { m_pauseRequested.store(false); }
 void MonitoringService::requestStop() { m_stopRequested.store(true); }
 
+void MonitoringService::resetAfterLogout()
+{
+    requestStop();
+    wait();
+    QMutexLocker lock(&m_snapshotMutex);
+    m_pendingSubject.reset();
+    m_snapshot = MonitorSnapshot{};
+    m_request = MonitorRequest{};
+}
+
 MonitorSnapshot MonitoringService::snapshot() const
 {
     QMutexLocker lock(&m_snapshotMutex);
@@ -248,6 +259,7 @@ MonitorSnapshot MonitoringService::snapshot() const
 
 bool MonitoringService::beginCalibration(const storage::Subject &subject, int durationSeconds)
 {
+    if (!storage::StorageRepository(m_database).subject(subject.id)) return false;
     QMutexLocker lock(&m_snapshotMutex);
     if (!m_active.load() || m_snapshot.state != "PREVIEW" || m_pendingSubject
         || m_stopRequested.load() || m_pauseRequested.load() || !subject.isActive

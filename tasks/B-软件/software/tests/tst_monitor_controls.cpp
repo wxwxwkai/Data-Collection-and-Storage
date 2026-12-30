@@ -80,7 +80,7 @@ class MonitorControls final:public QObject {
     Q_OBJECT
 private slots:
     void clickThrough(){
-        QTemporaryDir tmp;
+        QTemporaryDir tmp(QCoreApplication::applicationDirPath() + "/controls-test-XXXXXX");
         QVERIFY(tmp.isValid());
         auto db=storage::Database::open(storage::StorageLocations::fromRoot(tmp.path()));
         QVERIFY(db);

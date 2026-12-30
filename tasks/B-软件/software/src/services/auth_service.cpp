@@ -73,6 +73,14 @@ AuthService::AuthService(storage::Database &database)
 {
 }
 
+bool AuthService::setWorkspaceAccount(qint64 accountId)
+{
+    QSqlQuery query(m_database.connection());
+    query.prepare("UPDATE temp.viewer SET account_id=?");
+    query.addBindValue(accountId);
+    return query.exec() && query.numRowsAffected() == 1;
+}
+
 AuthResult AuthService::bootstrapAdministrator(const QString &loginId,
                                                const QString &password,
                                                const QString &confirmation)

@@ -1,4 +1,5 @@
 #include "services/auth_service.h"
+#include "services/monitoring_analytics.h"
 #include "services/subject_device_service.h"
 #include "services/password_hasher.h"
 #include "storage/account_repository.h"
@@ -14,6 +15,7 @@
 #include "tst_auth.h"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDialog>
 #include <QTimer>
 #include <QDateTime>
@@ -500,6 +502,81 @@ void AuthTest::loginUiShowsRequiredFieldsButtonsAndFailureText()
 
     window.close();
     QTest::qWait(20);
+}
+
+void AuthTest::workspaceLimitsSubjectsAndMeasurements()
+{
+    AuthTempDir temp;
+    QVERIFY(temp.isValid());
+    const auto db = openDatabase(temp);
+    QVERIFY(db);
+    AuthService auth(*db);
+    pulselab::services::SubjectDeviceService directory(*db);
+    pulselab::services::HistoryService history(*db);
+    pulselab::services::ReportService reports(*db);
+    const QString secret = QStringLiteral("TestPass#2026");
+    const auto admin = auth.bootstrapAdministrator("root", secret, secret);
+    const auto alice = auth.registerUser("alice", secret, secret);
+    const auto bob = auth.registerUser("bob", secret, secret);
+    QVERIFY(admin.succeeded() && alice.succeeded() && bob.succeeded());
+    const auto own = auth.accountProfile(alice.accountId)->subjectId;
+    const auto other = auth.accountProfile(bob.accountId)->subjectId;
+    QVERIFY(directory.createSubject(QStringLiteral("教学组"), 1000));
+    QSqlQuery q(db->connection());
+    QVERIFY(q.exec("INSERT INTO devices VALUES(1,'PLS00001','ESP32','REAL',1,1000,1000)"));
+    QVERIFY(q.exec("INSERT INTO config_snapshots VALUES(1,1,1000,100,'moving_average','{}',8000,'{}','')"));
+    QVERIFY(q.exec("INSERT INTO sessions SELECT id,id,1,'REAL','LIVE',1,'a','b','1','1','COM5',1000,NULL,'RUNNING' FROM subjects"));
+    QVERIFY(q.exec("INSERT INTO raw_samples SELECT id,id,1,1100,NULL,1100,100,NULL FROM sessions"));
+    QVERIFY(q.exec("UPDATE sessions SET status='COMPLETED',ended_at_utc_ms=2000"));
+    QCOMPARE(history.measurements().size(), 3);
+    ApplicationController controller(auth, &directory, nullptr, nullptr, nullptr, &history, &reports);
+    controller.start();
+    controller.loginWindow()->loginIdEdit()->setText("alice");
+    controller.loginWindow()->passwordEdit()->setText(secret);
+    controller.loginWindow()->userLoginButton()->click();
+    QVERIFY(controller.mainWindow());
+    QCOMPARE(directory.subjects().size(), 2);
+    QVERIFY(directory.profile(own));
+    QVERIFY(!directory.profile(other));
+    QCOMPARE(history.measurements().size(), 2);
+    QVERIFY(history.measurements(other).isEmpty());
+    QVERIFY(reports.history().measurements(other).isEmpty());
+    QCOMPARE(history.waveform(own, 1000, 2000).size(), 1);
+    QVERIFY(history.waveform(other, 1000, 2000).isEmpty());
+    pulselab::services::HistoryFilter filter;
+    filter.fromUtcMs = 1000;
+    filter.toUtcMs = 2000;
+    QString path, error;
+    const auto exportRaw = [&] {
+        return reports.exportReport(filter, "RAW", "UTC", temp.filePath("exports"),
+                                    "alice", &path, &error);
+    };
+    QVERIFY2(exportRaw(), qPrintable(error));
+    QFile csv(path);
+    QVERIFY(csv.open(QIODevice::ReadOnly));
+    const auto data = csv.readAll();
+    QCOMPARE(data.count("RAW,"), 2);
+    QVERIFY(data.contains("RAW," + QByteArray::number(own) + ","));
+    QVERIFY(!data.contains("RAW," + QByteArray::number(other) + ","));
+    filter.sessionId = other;
+    QVERIFY(!exportRaw());
+    int filters = 0;
+    for (auto *box : controller.mainWindow()->findChildren<QComboBox *>()) {
+        if (box->itemText(0) != QStringLiteral("全部受测者")) continue;
+        ++filters;
+        QCOMPARE(box->count(), 3);
+        QVERIFY(box->findData(own) >= 0);
+        QCOMPARE(box->findData(other), -1);
+    }
+    QCOMPARE(filters, 2);
+    QVERIFY(auth.setWorkspaceAccount(bob.accountId));
+    QVERIFY(history.measurements(own).isEmpty());
+    QCOMPARE(history.measurements(other).size(), 1);
+    QVERIFY(auth.setWorkspaceAccount(admin.accountId));
+    QCOMPARE(history.measurements().size(), 3);
+    QCOMPARE(directory.subjects().size(), 3);
+    QVERIFY(auth.setWorkspaceAccount(-1));
+    QVERIFY(history.measurements().isEmpty());
 }
 
 void AuthTest::firstAdministratorUsesUnifiedLogin()

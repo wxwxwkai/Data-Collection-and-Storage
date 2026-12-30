@@ -91,6 +91,7 @@ public:
     void requestPause();
     void requestResume();
     void requestStop();
+    void resetAfterLogout();
     bool monitoringActive() const { return m_active.load(); }
     MonitorSnapshot snapshot() const;
 

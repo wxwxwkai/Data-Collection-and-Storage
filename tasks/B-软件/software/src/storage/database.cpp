@@ -111,6 +111,23 @@ std::unique_ptr<Database> Database::open(const StorageLocations &locations, Stor
         int version = 0;
         ok = verifyMigrationHistory(db, &version, error) && version >= 1;
     }
+    if (ok) {
+        // 权限仅属于当前连接。独立教学工具不登录，登录版在显示工作区前绑定账号。
+        QSqlQuery scope(db);
+        ok = scope.exec("CREATE TEMP TABLE viewer AS SELECT NULL AS account_id")
+            && scope.exec(R"SQL(
+                CREATE TEMP VIEW visible_subjects AS
+                SELECT s.* FROM main.subjects s CROSS JOIN viewer v
+                WHERE v.account_id IS NULL OR EXISTS (
+                    SELECT 1 FROM main.app_users a
+                    WHERE a.id=v.account_id AND a.is_active=1
+                      AND (a.role='ADMIN' OR s.account_owned=0 OR s.id=a.subject_id)
+                )
+            )SQL")
+            && scope.exec("CREATE TEMP VIEW visible_sessions AS SELECT m.* FROM main.sessions m "
+                          "JOIN visible_subjects s ON s.id=m.subject_id");
+        if (!ok) setStorageError(error, "ACCESS_SCOPE", scope.lastError().text());
+    }
     if (!ok) {
         db.close();
         db = QSqlDatabase();

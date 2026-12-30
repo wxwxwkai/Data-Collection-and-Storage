@@ -283,7 +283,7 @@ std::optional<Subject> StorageRepository::subject(qint64 id, StorageError *error
     clearError(error);
     QSqlQuery query(m_database.connection());
     if (!prepareQuery(query,
-            QStringLiteral("SELECT id, alias, is_active, created_at_utc_ms, updated_at_utc_ms, account_owned FROM subjects WHERE id = ?"),
+            QStringLiteral("SELECT id, alias, is_active, created_at_utc_ms, updated_at_utc_ms, account_owned FROM visible_subjects WHERE id = ?"),
             {id}, error, QStringLiteral("find subject"))
         || !query.exec()) {
         setQueryError(error, query, QStringLiteral("find subject"));
@@ -298,7 +298,7 @@ QVector<Subject> StorageRepository::subjects(StorageError *error) const
     QVector<Subject> rows;
     QSqlQuery query(m_database.connection());
     if (!prepareQuery(query,
-            QStringLiteral("SELECT id, alias, is_active, created_at_utc_ms, updated_at_utc_ms, account_owned FROM subjects ORDER BY id"),
+            QStringLiteral("SELECT id, alias, is_active, created_at_utc_ms, updated_at_utc_ms, account_owned FROM visible_subjects ORDER BY id"),
             {}, error, QStringLiteral("list subjects"))
         || !query.exec()) {
         setQueryError(error, query, QStringLiteral("list subjects"));
@@ -536,7 +536,7 @@ std::optional<Session> StorageRepository::session(qint64 id, StorageError *error
     clearError(error);
     QSqlQuery query(m_database.connection());
     if (!prepareQuery(query,
-            QStringLiteral("SELECT id, subject_id, device_id, origin, input_mode, config_snapshot_id, algorithm_version, app_version, protocol_version, firmware_version, source_ref, started_at_utc_ms, ended_at_utc_ms, status FROM sessions WHERE id = ?"),
+            QStringLiteral("SELECT id, subject_id, device_id, origin, input_mode, config_snapshot_id, algorithm_version, app_version, protocol_version, firmware_version, source_ref, started_at_utc_ms, ended_at_utc_ms, status FROM visible_sessions WHERE id = ?"),
             {id}, error, QStringLiteral("find session"))
         || !query.exec()) {
         setQueryError(error, query, QStringLiteral("find session"));
@@ -605,7 +605,7 @@ QVector<RawSample> StorageRepository::rawSamples(qint64 sessionId,
     QString sql = QStringLiteral(
         "SELECT id, session_id, source_seq, sampled_at_utc_ms, device_time_raw, "
         "received_at_utc_ms, raw_adc, device_status_raw FROM raw_samples "
-        "WHERE session_id = ?");
+        "WHERE session_id = ? AND session_id IN (SELECT id FROM visible_sessions)");
     QVector<QVariant> binds{sessionId};
     if (receivedFromUtcMs) {
         sql += QStringLiteral(" AND received_at_utc_ms >= ?");
@@ -664,7 +664,7 @@ QVector<AcquisitionGap> StorageRepository::acquisitionGaps(qint64 sessionId,
     clearError(error);
     QSqlQuery query(m_database.connection());
     if (!prepareQuery(query,
-            QStringLiteral("SELECT id, session_id, after_sample_id, missing_from_seq, missing_to_seq, started_at_utc_ms, ended_at_utc_ms, kind, detail FROM acquisition_gaps WHERE session_id = ? ORDER BY started_at_utc_ms, id"),
+            QStringLiteral("SELECT id, session_id, after_sample_id, missing_from_seq, missing_to_seq, started_at_utc_ms, ended_at_utc_ms, kind, detail FROM acquisition_gaps WHERE session_id = ? AND session_id IN (SELECT id FROM visible_sessions) ORDER BY started_at_utc_ms, id"),
             {sessionId}, error, QStringLiteral("list acquisition gaps"))
         || !query.exec()) {
         setQueryError(error, query, QStringLiteral("list acquisition gaps"));
@@ -745,7 +745,7 @@ QVector<ProcessedSample> StorageRepository::processedSamples(qint64 sessionId,
     clearError(error);
     QSqlQuery query(m_database.connection());
     if (!prepareQuery(query,
-            QStringLiteral("SELECT id, raw_sample_id, session_id, filtered_value, config_snapshot_id, algorithm_version, computed_at_utc_ms FROM processed_samples WHERE session_id = ? ORDER BY id"),
+            QStringLiteral("SELECT id, raw_sample_id, session_id, filtered_value, config_snapshot_id, algorithm_version, computed_at_utc_ms FROM processed_samples WHERE session_id = ? AND session_id IN (SELECT id FROM visible_sessions) ORDER BY id"),
             {sessionId}, error, QStringLiteral("list processed samples"))
         || !query.exec()) {
         setQueryError(error, query, QStringLiteral("list processed samples"));
@@ -830,7 +830,7 @@ std::optional<ProcessedResult> StorageRepository::processedResult(qint64 id,
     clearError(error);
     QSqlQuery query(m_database.connection());
     if (!prepareQuery(query, QStringLiteral("SELECT ") + kProcessedResultColumns
-            + QStringLiteral(" FROM processed_results r WHERE r.id = ?"),
+            + QStringLiteral(" FROM processed_results r WHERE r.session_id IN (SELECT id FROM visible_sessions) AND r.id = ?"),
             {id}, error, QStringLiteral("find processed result"))
         || !query.exec()) {
         setQueryError(error, query, QStringLiteral("find processed result"));
@@ -845,7 +845,7 @@ QVector<ProcessedResult> StorageRepository::processedResults(qint64 sessionId,
 {
     clearError(error);
     QString sql = QStringLiteral("SELECT ") + kProcessedResultColumns
-        + QStringLiteral(" FROM processed_results r WHERE r.session_id = ?");
+        + QStringLiteral(" FROM processed_results r WHERE r.session_id IN (SELECT id FROM visible_sessions) AND r.session_id = ?");
     QVector<QVariant> binds{sessionId};
     if (computedFromUtcMs) {
         sql += QStringLiteral(" AND r.computed_at_utc_ms >= ?");
@@ -885,7 +885,7 @@ std::optional<Alert> StorageRepository::alert(qint64 id, StorageError *error) co
     clearError(error);
     QSqlQuery query(m_database.connection());
     if (!prepareQuery(query,
-            QStringLiteral("SELECT id, session_id, result_id, rule_id, rule_version, alert_kind, threshold_bpm, measured_bpm, quality_grade, triggered_at_utc_ms FROM alerts WHERE id = ?"),
+            QStringLiteral("SELECT id, session_id, result_id, rule_id, rule_version, alert_kind, threshold_bpm, measured_bpm, quality_grade, triggered_at_utc_ms FROM alerts WHERE id = ? AND session_id IN (SELECT id FROM visible_sessions)"),
             {id}, error, QStringLiteral("find alert"))
         || !query.exec()) {
         setQueryError(error, query, QStringLiteral("find alert"));
@@ -901,7 +901,7 @@ QVector<AlertWithAck> StorageRepository::alerts(const AlertQuery &filter, Storag
         "SELECT a.id, a.session_id, a.result_id, a.rule_id, a.rule_version, a.alert_kind, "
         "a.threshold_bpm, a.measured_bpm, a.quality_grade, a.triggered_at_utc_ms, "
         "k.id, k.alert_id, k.acknowledged_by, k.acknowledged_at_utc_ms, k.note "
-        "FROM alerts a LEFT JOIN alert_acks k ON k.alert_id = a.id WHERE 1 = 1");
+        "FROM alerts a JOIN visible_sessions vs ON vs.id=a.session_id LEFT JOIN alert_acks k ON k.alert_id = a.id WHERE 1 = 1");
     QVector<QVariant> binds;
     if (filter.fromUtcMs) {
         sql += QStringLiteral(" AND a.triggered_at_utc_ms >= ?");
@@ -952,7 +952,7 @@ std::optional<AlertAck> StorageRepository::alertAck(qint64 alertId, StorageError
     clearError(error);
     QSqlQuery query(m_database.connection());
     if (!prepareQuery(query,
-            QStringLiteral("SELECT id, alert_id, acknowledged_by, acknowledged_at_utc_ms, note FROM alert_acks WHERE alert_id = ?"),
+            QStringLiteral("SELECT id, alert_id, acknowledged_by, acknowledged_at_utc_ms, note FROM alert_acks WHERE alert_id = ? AND alert_id IN (SELECT a.id FROM alerts a JOIN visible_sessions vs ON vs.id=a.session_id)"),
             {alertId}, error, QStringLiteral("find alert acknowledgement"))
         || !query.exec()) {
         setQueryError(error, query, QStringLiteral("find alert acknowledgement"));

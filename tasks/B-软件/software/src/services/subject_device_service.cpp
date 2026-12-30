@@ -134,9 +134,9 @@ SubjectDeviceService::SubjectDeviceService(storage::Database &database)
 std::optional<SubjectProfile> SubjectDeviceService::profile(qint64 subjectId) const
 {
     QSqlQuery q(m_database.connection());
-    q.prepare("SELECT n.age,n.gender,n.note,count(s.id),max(s.started_at_utc_ms),n.height_cm,n.weight_kg FROM subjects u "
+    q.prepare("SELECT n.age,n.gender,n.note,count(s.id),max(s.started_at_utc_ms),n.height_cm,n.weight_kg FROM visible_subjects u "
               "LEFT JOIN subject_notes n ON n.subject_id=u.id "
-              "LEFT JOIN sessions s ON s.subject_id=u.id AND s.origin='REAL' AND s.ended_at_utc_ms IS NOT NULL "
+              "LEFT JOIN visible_sessions s ON s.subject_id=u.id AND s.origin='REAL' AND s.ended_at_utc_ms IS NOT NULL "
               "WHERE u.id=? GROUP BY u.id");
     q.addBindValue(subjectId);
     if(!q.exec() || !q.next())return std::nullopt;
@@ -150,6 +150,7 @@ std::optional<SubjectProfile> SubjectDeviceService::profile(qint64 subjectId) co
 
 bool SubjectDeviceService::saveProfile(qint64 subjectId,const SubjectProfile &value)
 {
+    if (!m_repository.subject(subjectId)) return false;
     if(value.age<0 || value.age>130 || value.note.size()>240 || value.gender.size()>12)return false;
     if(value.heightCm!=0.0 && (value.heightCm<80.0 || value.heightCm>250.0))return false;
     if(value.weightKg!=0.0 && (value.weightKg<20.0 || value.weightKg>300.0))return false;
@@ -166,7 +167,7 @@ bool SubjectDeviceService::saveProfile(qint64 subjectId,const SubjectProfile &va
 QString SubjectDeviceService::lastConnection(qint64 deviceId) const
 {
     QSqlQuery q(m_database.connection());
-    q.prepare("SELECT b.port,s.firmware_version,c.sampling_rate_hz,s.started_at_utc_ms FROM sessions s "
+    q.prepare("SELECT b.port,s.firmware_version,c.sampling_rate_hz,s.started_at_utc_ms FROM visible_sessions s "
               "JOIN config_snapshots c ON c.id=s.config_snapshot_id LEFT JOIN board_measurements b ON b.session_id=s.id "
               "WHERE s.device_id=? AND s.origin='REAL' ORDER BY s.started_at_utc_ms DESC LIMIT 1");
     q.addBindValue(deviceId);
