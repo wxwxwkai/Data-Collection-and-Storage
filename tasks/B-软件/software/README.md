@@ -4,7 +4,7 @@
 
 ## ESP32 实板联调（Windows）
 
-在原程序的实时脉搏监测页选择「实板 · PLS00001」。也可启动独立的 PulseLabHardware 教学工作台，使用同一批页面与服务，教学数据库与登录库隔离。详见[实板操作与验证](docs/esp32-live.md)。
+**统一入口：双击仓库的 `hardware\tools\PulseLabQt.cmd`。** 它默认调用本目录的 `scripts\run.cmd`，按需进行增量构建并用本机 Qt 启动集成登录版的 `PulseLab.exe`，不需要先手动打开开发命令行。需要独立教学库时，可在同一命令窗口设置 `PULSELAB_QT_TARGET=hardware` 后运行该入口，启动已构建的 `PulseLabHardware.exe`（数据库与登录库隔离）。详见[实板操作与验证](docs/esp32-live.md)。
 
 ## 当前账号、个人档案与 BMI（2026-12-30，模式 v6）
 
@@ -71,7 +71,7 @@ set "PULSELAB_QT_DIR=C:\Qt\6.8.3\msvc2022_64"
 
 ## 构建、运行与测试
 
-以下命令在 `software` 目录的 Windows 命令提示符执行。`.cmd` 入口调用 PowerShell 脚本，只为子进程配置 Qt 的 `bin` 和 `plugins`，不改系统环境变量。
+日常启动直接运行 `hardware\tools\PulseLabQt.cmd` 即可。下面是在 `software` 目录进行分步开发、测试或截图的命令；`.cmd` 入口调用 PowerShell 脚本，只为子进程配置 Qt 的 `bin` 和 `plugins`，不改系统环境变量。
 
 ```cmd
 REM 配置已有/新的 build\windows 构建树

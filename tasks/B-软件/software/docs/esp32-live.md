@@ -61,4 +61,4 @@ pulse_controls 使用临时 SQLite 库与内存串口点击 Qt 控件，检查�
 
 使用 MSVC x64、Qt 6.8 或更高版本和 Ninja。构建目录建议采用英文路径。CMake 使用当前 Qt 自动生成元对象代码。无需手改预生成文件。通过 CMAKE_PREFIX_PATH 指向 Qt 根目录，构建目标 PulseLab、PulseLabHardware，运行 ctest。正常版仍通过原登录入口启动。
 
-本机快捷入口见仓库 hardware/tools/PulseLabQt.cmd，默认读取本机已构建的独立工作台。其他环境可通过 PULSELAB_QT_DIR 和 PULSELAB_HARDWARE_EXE 指定路径。独立工作台可使用 --preview COM5 参数直接预览。修改公共头文件后，如 Ninja 未正确识别中文编译器的头文件依赖，请使用 cmake --build 构建目录 --clean-first 全量构建。
+总入口是仓库 `hardware/tools/PulseLabQt.cmd`：默认增量构建并启动集成登录版的 `PulseLab.exe`，Qt 默认取本软件目录的 `.qt/6.8.3/msvc2022_64`，其他环境可通过 `PULSELAB_QT_DIR` 指定路径。需要独立教学库时，先设置 `PULSELAB_QT_TARGET=hardware` 再运行该入口，它会启动已构建的 `PulseLabHardware.exe`；还可用 `PULSELAB_HARDWARE_EXE` 覆盖可执行文件路径，并直接给该命令传 `--preview COM5`。修改公共头文件后，如 Ninja 未正确识别中文编译器的头文件依赖，请使用 cmake --build 构建目录 --clean-first 全量构建。
