@@ -3,6 +3,7 @@
 #include "storage/account_repository.h"
 
 #include <QString>
+#include <QVector>
 #include <optional>
 
 namespace pulselab::services {
@@ -22,6 +23,8 @@ enum class AuthStatus {
     PasswordMismatch,
     DuplicateId,
     AdministratorExists,
+    AccountNotFound,
+    AdministratorProtected,
     InvalidCredentials,
     StorageError
 };
@@ -37,6 +40,7 @@ struct AuthResult {
 
 struct AccountProfile {
     qint64 accountId = -1;
+    qint64 subjectId = -1;
     QString loginId;
     AccountRole role = AccountRole::User;
     QString nickname;
@@ -80,6 +84,8 @@ public:
 
     /** Current account details for the signed-in user. */
     std::optional<AccountProfile> accountProfile(qint64 accountId) const;
+    /** All ordinary accounts, for the administrator's linked-profile view. */
+    QVector<AccountProfile> userAccounts() const;
     /** Changes only the self-service display name. */
     ProfileResult changeNickname(qint64 accountId, const QString &nickname);
     /** Requires the current password and stores only a fresh salted hash. */
@@ -90,12 +96,15 @@ public:
 
     bool hasAdministrator() const;
     qint64 accountCount() const;
+    /** Deletes only an ordinary account; its teaching profile stays archived. */
+    AuthResult deleteUserAccount(qint64 actingAdministratorId, qint64 targetAccountId);
 
 private:
     AuthResult registerAccount(const QString &loginId, const QString &password,
                                const QString &confirmation, AccountRole role);
     std::optional<storage::AccountRecord> loadAccount(qint64 accountId,
                                                        storage::StorageError *error) const;
+    qint64 createOwnedSubject(qint64 accountId, qint64 createdAtUtcMs);
     static AccountProfile profileFromRecord(const storage::AccountRecord &account);
     static bool passwordMatches(const storage::AccountRecord &account, const QString &password);
 

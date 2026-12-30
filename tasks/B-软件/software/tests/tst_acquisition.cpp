@@ -447,7 +447,7 @@ void AcquisitionTest::snapshotsAreVersionedPersistentAndImmutable()
 
     const auto reopened = Database::open(locations, &error);
     QVERIFY2(reopened != nullptr, qPrintable(describe(error)));
-    QCOMPARE(reopened->schemaVersion(), 5);
+    QCOMPARE(reopened->schemaVersion(), 6);
     AcquisitionService afterRestart(*reopened);
     const auto latest = afterRestart.latestConfig(&errorText);
     QVERIFY2(latest.has_value(), qPrintable(errorText));

@@ -427,7 +427,12 @@ void LoginWindow::attemptLogin()
     }
 
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const services::AuthResult result = m_auth.authenticate(loginId, password, services::AccountRole::User);
+    // 登录页不要求用户预先选择角色：先按管理员核验，未通过再按普通用户核验。
+    // 服务层仍保留严格的角色匹配校验，角色分派只在这里完成。
+    services::AuthResult result = m_auth.authenticate(loginId, password, services::AccountRole::Admin);
+    if (!result.succeeded()) {
+        result = m_auth.authenticate(loginId, password, services::AccountRole::User);
+    }
     QApplication::restoreOverrideCursor();
     m_password->clear();
     if (result.succeeded()) {

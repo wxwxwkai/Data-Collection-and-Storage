@@ -40,7 +40,22 @@ struct SubjectProfile {
     QString gender,note;
     int measurements=0;
     qint64 lastTime=0;
+    double heightCm=0.0;
+    double weightKg=0.0;
 };
+
+enum class BmiCategory { Unavailable, Underweight, Normal, Overweight, Obese };
+
+struct BmiAssessment {
+    BmiCategory category=BmiCategory::Unavailable;
+    double bmi=0.0;
+    QString label;
+    QString rangeHint;
+    bool available() const { return category!=BmiCategory::Unavailable; }
+};
+
+/** Chinese adult screening reference for teaching only; never a diagnosis. */
+BmiAssessment assessAdultBmi(double heightCm,double weightKg);
 
 class SubjectDeviceService final {
 public:

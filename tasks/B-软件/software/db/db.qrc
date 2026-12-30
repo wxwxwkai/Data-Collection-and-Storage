@@ -5,5 +5,6 @@
         <file alias="migrations/0003_account_profile.sql">0003_account_profile.sql</file>
         <file alias="migrations/0004_subject_directory_update.sql">0004_subject_directory_update.sql</file>
         <file alias="migrations/0005_board_measurements.sql">0005_board_measurements.sql</file>
+        <file alias="migrations/0006_account_subject_health.sql">0006_account_subject_health.sql</file>
     </qresource>
 </RCC>

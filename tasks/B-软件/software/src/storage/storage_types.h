@@ -16,6 +16,7 @@ struct Subject {
     bool isActive = true;
     qint64 createdAtUtcMs = 0;
     qint64 updatedAtUtcMs = 0;
+    bool accountOwned = false;     // auto-created personal profile; archive on account deletion
 };
 
 struct Device {

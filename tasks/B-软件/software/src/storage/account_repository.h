@@ -27,6 +27,7 @@ struct AccountRecord {
     std::optional<qint64> lastLoginAtUtcMs;
     QString nickname;              // 1..24 user-visible characters
     QString phoneNumber;           // empty when no phone is bound
+    std::optional<qint64> subjectId; // one owned teaching profile for USER
 };
 
 /**

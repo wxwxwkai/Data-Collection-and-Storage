@@ -10,6 +10,20 @@
 #include <algorithm>
 
 namespace pulselab::services {
+
+BmiAssessment assessAdultBmi(double heightCm,double weightKg)
+{
+    BmiAssessment result;
+    result.rangeHint=QStringLiteral("中国成人参考：低于18.5偏瘦，18.5–23.9正常，24.0–27.9超重，28.0及以上肥胖。仅供教学参考，不作医学诊断。");
+    if(heightCm<=0.0 || weightKg<=0.0)return result;
+    const double meters=heightCm/100.0;
+    result.bmi=weightKg/(meters*meters);
+    if(result.bmi<18.5){result.category=BmiCategory::Underweight;result.label=QStringLiteral("偏瘦");}
+    else if(result.bmi<24.0){result.category=BmiCategory::Normal;result.label=QStringLiteral("正常");}
+    else if(result.bmi<28.0){result.category=BmiCategory::Overweight;result.label=QStringLiteral("超重");}
+    else{result.category=BmiCategory::Obese;result.label=QStringLiteral("肥胖");}
+    return result;
+}
 namespace {
 
 constexpr int kAliasMaxCodePoints = 32;
@@ -120,24 +134,32 @@ SubjectDeviceService::SubjectDeviceService(storage::Database &database)
 std::optional<SubjectProfile> SubjectDeviceService::profile(qint64 subjectId) const
 {
     QSqlQuery q(m_database.connection());
-    q.prepare("SELECT n.age,n.gender,n.note,count(s.id),max(s.started_at_utc_ms) FROM subjects u "
+    q.prepare("SELECT n.age,n.gender,n.note,count(s.id),max(s.started_at_utc_ms),n.height_cm,n.weight_kg FROM subjects u "
               "LEFT JOIN subject_notes n ON n.subject_id=u.id "
               "LEFT JOIN sessions s ON s.subject_id=u.id AND s.origin='REAL' AND s.ended_at_utc_ms IS NOT NULL "
               "WHERE u.id=? GROUP BY u.id");
     q.addBindValue(subjectId);
     if(!q.exec() || !q.next())return std::nullopt;
-    return SubjectProfile{q.value(0).toInt(),q.value(1).toString(),q.value(2).toString(),
-                          q.value(3).toInt(),q.value(4).toLongLong()};
+    SubjectProfile value;
+    value.age=q.value(0).toInt(); value.gender=q.value(1).toString(); value.note=q.value(2).toString();
+    value.measurements=q.value(3).toInt(); value.lastTime=q.value(4).toLongLong();
+    value.heightCm=q.value(5).isNull()?0.0:q.value(5).toDouble();
+    value.weightKg=q.value(6).isNull()?0.0:q.value(6).toDouble();
+    return value;
 }
 
 bool SubjectDeviceService::saveProfile(qint64 subjectId,const SubjectProfile &value)
 {
     if(value.age<0 || value.age>130 || value.note.size()>240 || value.gender.size()>12)return false;
+    if(value.heightCm!=0.0 && (value.heightCm<80.0 || value.heightCm>250.0))return false;
+    if(value.weightKg!=0.0 && (value.weightKg<20.0 || value.weightKg>300.0))return false;
+    if((value.heightCm>0.0)!=(value.weightKg>0.0))return false;
     QSqlQuery q(m_database.connection());
-    q.prepare("INSERT INTO subject_notes(subject_id,age,gender,note) VALUES(?,NULLIF(?,0),?,?) "
-              "ON CONFLICT(subject_id) DO UPDATE SET age=excluded.age,gender=excluded.gender,note=excluded.note");
+    q.prepare("INSERT INTO subject_notes(subject_id,age,gender,note,height_cm,weight_kg) VALUES(?,NULLIF(?,0),?,?,NULLIF(?,0),NULLIF(?,0)) "
+              "ON CONFLICT(subject_id) DO UPDATE SET age=excluded.age,gender=excluded.gender,note=excluded.note,height_cm=excluded.height_cm,weight_kg=excluded.weight_kg");
     q.addBindValue(subjectId);q.addBindValue(value.age);
     q.addBindValue(value.gender);q.addBindValue(value.note.trimmed());
+    q.addBindValue(value.heightCm);q.addBindValue(value.weightKg);
     return q.exec();
 }
 

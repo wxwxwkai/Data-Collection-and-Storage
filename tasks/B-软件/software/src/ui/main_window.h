@@ -1,5 +1,7 @@
 #pragma once
 
+#include "services/auth_service.h"
+
 #include <QMainWindow>
 #include <QStringList>
 #include <QVector>
@@ -38,6 +40,9 @@ public:
                         services::AlertService *alerts = nullptr,
                         services::HistoryService *history = nullptr,
                         services::ReportService *reports = nullptr,
+                        services::AuthService *auth = nullptr,
+                        services::AccountRole role = services::AccountRole::Admin,
+                        qint64 accountId = -1,
                         QWidget *parent = nullptr);
 
     int currentPageIndex() const;

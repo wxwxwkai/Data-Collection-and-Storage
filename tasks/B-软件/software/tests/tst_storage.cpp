@@ -359,7 +359,7 @@ void StorageTest::migrationIsAtomicAndRepeatable()
 {
     TempDir temp;
     QVERIFY2(temp.isValid(), qPrintable(temp.errorString()));
-    QCOMPARE(migrationCatalog().size(), 5);
+    QCOMPARE(migrationCatalog().size(), 6);
     QCOMPARE(migrationCatalog().first().statements.size(), 63);
     QCOMPARE(migrationCatalog().at(1).version, 2);
     QCOMPARE(migrationCatalog().at(2).version, 3);
@@ -378,7 +378,7 @@ void StorageTest::migrationIsAtomicAndRepeatable()
     QVERIFY(QFileInfo(locations.backupDir).isDir());
     QVERIFY(QFileInfo(locations.exportDir).isDir());
     QVERIFY(QFileInfo(locations.attachmentDir).isDir());
-    QCOMPARE(database->schemaVersion(&error), 5);
+    QCOMPARE(database->schemaVersion(&error), 6);
     QVERIFY2(!error.isError(), qPrintable(describe(error)));
     QVERIFY(!database->inTransaction());
 
@@ -392,7 +392,7 @@ void StorageTest::migrationIsAtomicAndRepeatable()
     QVERIFY(indexes.exec(QStringLiteral(
         "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND sql IS NOT NULL")));
     QVERIFY(indexes.next());
-    QCOMPARE(indexes.value(0).toInt(), 18);
+    QCOMPARE(indexes.value(0).toInt(), 19);
     indexes.finish();
     QSqlQuery triggers(database->connection());
     QVERIFY(triggers.exec(QStringLiteral("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger'")));
@@ -403,8 +403,8 @@ void StorageTest::migrationIsAtomicAndRepeatable()
     // Calling the migrator again is a no-op: no duplicate history and no rewrite.
     MigrationReport repeat = applyMigrations(database->connection(), &error);
     QVERIFY2(!error.isError(), qPrintable(describe(error)));
-    QCOMPARE(repeat.initialVersion, 5);
-    QCOMPARE(repeat.finalVersion, 5);
+    QCOMPARE(repeat.initialVersion, 6);
+    QCOMPARE(repeat.finalVersion, 6);
     QCOMPARE(repeat.appliedCount, 0);
     QSqlQuery history(database->connection());
     QVERIFY(history.exec(QStringLiteral(
@@ -428,35 +428,79 @@ void StorageTest::migrationIsAtomicAndRepeatable()
     QVERIFY(history.next());
     QCOMPARE(history.value(0).toInt(),5);
     QCOMPARE(history.value(1).toString(),QStringLiteral("board_measurements"));
+    QVERIFY(history.next());
+    QCOMPARE(history.value(0).toInt(),6);
+    QCOMPARE(history.value(1).toString(),QStringLiteral("account_subject_health"));
+    QCOMPARE(history.value(2).toString().size(),64);
     QVERIFY(!history.next());
     history.finish();
 
-    // 在临时库中重建上一版结构，验证升级会留下独立且可读的旧版快照。
-    {
-        QSqlQuery old(database->connection());
-        QVERIFY(old.exec("DROP TABLE board_measurements"));
-        QVERIFY(old.exec("DROP TABLE board_events"));
-        QVERIFY(old.exec("DROP TABLE subject_notes"));
-        QVERIFY(old.exec("DELETE FROM schema_migrations WHERE version=5"));
-        QVERIFY(old.exec("INSERT INTO subjects(alias,is_active,created_at_utc_ms,updated_at_utc_ms) VALUES('升级验证',1,1,1)"));
-    }
-    database.reset();
-    database = Database::open(locations, &error);
-    QVERIFY2(database != nullptr, qPrintable(describe(error)));
-    QCOMPARE(database->schemaVersion(&error), 5);
+    // 用真实的旧版结构验证升级前一致性快照：v4→v6 与 v5→v6 各保留独立备份。
+    const auto verifyUpgradeBackup = [&](int priorVersion, const QString &pattern) {
+        const QString label = QStringLiteral("upgrade-from-v%1").arg(priorVersion);
+        const StorageLocations priorLocations =
+            StorageLocations::fromEnvironment(temp.filePath(label));
+        QVERIFY(QDir().mkpath(QFileInfo(priorLocations.databasePath).absolutePath()));
+        const QString connectionName = QStringLiteral("tst_legacy_v%1").arg(priorVersion);
+        {
+            QSqlDatabase legacy = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+            legacy.setDatabaseName(priorLocations.databasePath);
+            QVERIFY(legacy.open());
+            StorageError oldError;
+            const MigrationReport oldReport = applyMigrations(legacy, &oldError, priorVersion);
+            QVERIFY2(!oldError.isError(), qPrintable(describe(oldError)));
+            QCOMPARE(oldReport.finalVersion, priorVersion);
+            QSqlQuery seed(legacy);
+            QVERIFY(seed.exec(QStringLiteral(
+                "INSERT INTO subjects(id,alias,is_active,created_at_utc_ms,updated_at_utc_ms) "
+                "VALUES(1,'升级验证',1,1,1)")));
+            // 旧数据中可能已存在同名的教学档案；升级不能误绑定它，也不能失败。
+            QVERIFY(seed.exec(QStringLiteral(
+                "INSERT INTO subjects(alias,is_active,created_at_utc_ms,updated_at_utc_ms) "
+                "VALUES('用户000007',1,1,1)")));
+            seed.prepare(QStringLiteral(
+                "INSERT INTO app_users(id,login_id,role,password_salt,password_hash,"
+                "kdf_algorithm,kdf_iterations,is_active,created_at_utc_ms,updated_at_utc_ms) "
+                "VALUES(7,'legacy_user','USER',?,?, 'PBKDF2-HMAC-SHA256',100000,1,1,1)"));
+            seed.addBindValue(QByteArray(16, '\0'));
+            seed.addBindValue(QByteArray(32, '\0'));
+            QVERIFY(seed.exec());
+            seed.finish();
+            legacy.close();
+        }
+        QSqlDatabase::removeDatabase(connectionName);
 
-    const auto copies=QDir(locations.backupDir).entryList({"before-board-v5-*.sqlite3"},QDir::Files);
-    QCOMPARE(copies.size(),1);
-    QSqlQuery check(database->connection());
-    check.prepare("ATTACH DATABASE ? AS prior");
-    check.addBindValue(QDir(locations.backupDir).filePath(copies.first()));
-    QVERIFY(check.exec());
-    QVERIFY(check.exec("SELECT max(version) FROM prior.schema_migrations") && check.next());
-    QCOMPARE(check.value(0).toInt(),4);
-    QVERIFY(check.exec("SELECT count(*) FROM subjects WHERE alias='升级验证'") && check.next());
-    QCOMPARE(check.value(0).toInt(),1);
-    check.finish();
-    QVERIFY(check.exec("DETACH DATABASE prior"));
+        error = StorageError{};
+        std::unique_ptr<Database> upgraded = Database::open(priorLocations, &error);
+        QVERIFY2(upgraded != nullptr, qPrintable(describe(error)));
+        QCOMPARE(upgraded->schemaVersion(&error), 6);
+        const auto copies = QDir(priorLocations.backupDir).entryList({pattern}, QDir::Files);
+        QCOMPARE(copies.size(), 1);
+        QSqlQuery check(upgraded->connection());
+        check.prepare(QStringLiteral("ATTACH DATABASE ? AS prior"));
+        check.addBindValue(QDir(priorLocations.backupDir).filePath(copies.first()));
+        QVERIFY(check.exec());
+        QVERIFY(check.exec(QStringLiteral("SELECT max(version) FROM prior.schema_migrations"))
+                && check.next());
+        QCOMPARE(check.value(0).toInt(), priorVersion);
+        QVERIFY(check.exec(QStringLiteral("SELECT count(*) FROM subjects WHERE alias='升级验证'"))
+                && check.next());
+        QCOMPARE(check.value(0).toInt(), 1);
+        QVERIFY(check.exec(QStringLiteral(
+                    "SELECT s.alias,s.account_owned FROM app_users a "
+                    "JOIN subjects s ON s.id=a.subject_id WHERE a.login_id='legacy_user'"))
+                && check.next());
+        QCOMPARE(check.value(0).toString(), QStringLiteral("用户000007-1"));
+        QCOMPARE(check.value(1).toInt(), 1);
+        QVERIFY(check.exec(QStringLiteral(
+                    "SELECT count(*) FROM subjects WHERE alias='用户000007' AND account_owned=0"))
+                && check.next());
+        QCOMPARE(check.value(0).toInt(), 1);
+        check.finish();
+        QVERIFY(check.exec(QStringLiteral("DETACH DATABASE prior")));
+    };
+    verifyUpgradeBackup(4, QStringLiteral("before-board-v5-*.sqlite3"));
+    verifyUpgradeBackup(5, QStringLiteral("before-account-health-v6-*.sqlite3"));
 
     QSqlQuery tamper(database->connection());
     QVERIFY(tamper.exec(QStringLiteral("UPDATE schema_migrations SET checksum='bad'")));
@@ -986,7 +1030,7 @@ void StorageTest::backupRestoreRoundTripAndIsolation()
     QVERIFY2(info.has_value(), qPrintable(describe(error)));
     QVERIFY(QFileInfo::exists(info->backupFile));
     QVERIFY(QFileInfo::exists(info->manifestFile));
-    QCOMPARE(info->schemaVersion, 5);
+    QCOMPARE(info->schemaVersion, 6);
     QCOMPARE(info->sha256.size(), 64);
     QVERIFY(info->fileSizeBytes > 0);
     QCOMPARE(info->tableCounts.value(QStringLiteral("subjects")), qint64(1));
@@ -1021,7 +1065,7 @@ void StorageTest::backupRestoreRoundTripAndIsolation()
     QMap<QString, qint64> checkedCounts;
     QVERIFY2(BackupService::validateBackupFile(info->backupFile, &version, &sha, &checkedCounts, &error),
              qPrintable(describe(error)));
-    QCOMPARE(version, 5);
+    QCOMPARE(version, 6);
     QCOMPARE(sha, info->sha256);
     QCOMPARE(checkedCounts, info->tableCounts);
 
@@ -1030,7 +1074,7 @@ void StorageTest::backupRestoreRoundTripAndIsolation()
     const std::optional<RestoreInfo> restored = BackupService::restoreBackup(info->backupFile, targetRoot, &error);
     QVERIFY2(restored.has_value(), qPrintable(describe(error)));
     QVERIFY(QFileInfo::exists(restored->databasePath));
-    QCOMPARE(restored->schemaVersion, 5);
+    QCOMPARE(restored->schemaVersion, 6);
     QCOMPARE(restored->sha256, info->sha256);
     QCOMPARE(restored->tableCounts, info->tableCounts);
     QVERIFY(!QFileInfo::exists(restored->databasePath + QStringLiteral(".restoring")));
@@ -1040,7 +1084,7 @@ void StorageTest::backupRestoreRoundTripAndIsolation()
     std::unique_ptr<Database> reopened = Database::open(restoredLocations, &error);
     QVERIFY2(reopened != nullptr, qPrintable(describe(error)));
     StorageRepository restoredRepo(*reopened);
-    QCOMPARE(reopened->schemaVersion(&error), 5);
+    QCOMPARE(reopened->schemaVersion(&error), 6);
     QCOMPARE(restoredRepo.alerts({}, &error).size(), 2);
     QVERIFY(restoredRepo.alerts({}, &error).first().acknowledgement.has_value());
     QSqlQuery subjectQuery(reopened->connection());
@@ -1143,7 +1187,7 @@ void StorageTest::backupRejectsTamperingAndUnsafeTargets()
     int version = 0;
     QVERIFY2(BackupService::validateBackupFile(plainCopy, &version, nullptr, nullptr, &error),
              qPrintable(describe(error)));
-    QCOMPARE(version, 5);
+    QCOMPARE(version, 6);
 
     // Tamper with the backed-up file while leaving the companion manifest intact.
     const QString tamperedDir = temp.filePath(QStringLiteral("tampered"));

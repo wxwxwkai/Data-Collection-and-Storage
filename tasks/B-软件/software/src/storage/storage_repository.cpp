@@ -141,6 +141,7 @@ Subject readSubject(const QSqlQuery &query)
     value.isActive = query.value(2).toInt() != 0;
     value.createdAtUtcMs = query.value(3).toLongLong();
     value.updatedAtUtcMs = query.value(4).toLongLong();
+    value.accountOwned = query.value(5).toInt() != 0;
     return value;
 }
 
@@ -271,8 +272,9 @@ StorageRepository::StorageRepository(Database &database)
 qint64 StorageRepository::insertSubject(const Subject &subject, StorageError *error)
 {
     return insertOne(m_database,
-        QStringLiteral("INSERT INTO subjects(alias, is_active, created_at_utc_ms, updated_at_utc_ms) VALUES(?, ?, ?, ?)"),
-        {subject.alias, subject.isActive ? 1 : 0, subject.createdAtUtcMs, subject.updatedAtUtcMs},
+        QStringLiteral("INSERT INTO subjects(alias, is_active, created_at_utc_ms, updated_at_utc_ms, account_owned) VALUES(?, ?, ?, ?, ?)"),
+        {subject.alias, subject.isActive ? 1 : 0, subject.createdAtUtcMs, subject.updatedAtUtcMs,
+         subject.accountOwned ? 1 : 0},
         error, QStringLiteral("insert subject"));
 }
 
@@ -281,7 +283,7 @@ std::optional<Subject> StorageRepository::subject(qint64 id, StorageError *error
     clearError(error);
     QSqlQuery query(m_database.connection());
     if (!prepareQuery(query,
-            QStringLiteral("SELECT id, alias, is_active, created_at_utc_ms, updated_at_utc_ms FROM subjects WHERE id = ?"),
+            QStringLiteral("SELECT id, alias, is_active, created_at_utc_ms, updated_at_utc_ms, account_owned FROM subjects WHERE id = ?"),
             {id}, error, QStringLiteral("find subject"))
         || !query.exec()) {
         setQueryError(error, query, QStringLiteral("find subject"));
@@ -296,7 +298,7 @@ QVector<Subject> StorageRepository::subjects(StorageError *error) const
     QVector<Subject> rows;
     QSqlQuery query(m_database.connection());
     if (!prepareQuery(query,
-            QStringLiteral("SELECT id, alias, is_active, created_at_utc_ms, updated_at_utc_ms FROM subjects ORDER BY id"),
+            QStringLiteral("SELECT id, alias, is_active, created_at_utc_ms, updated_at_utc_ms, account_owned FROM subjects ORDER BY id"),
             {}, error, QStringLiteral("list subjects"))
         || !query.exec()) {
         setQueryError(error, query, QStringLiteral("list subjects"));

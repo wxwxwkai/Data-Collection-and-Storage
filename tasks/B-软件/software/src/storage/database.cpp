@@ -78,11 +78,16 @@ std::unique_ptr<Database> Database::open(const StorageLocations &locations, Stor
     if(ok && existed){
         // 升级前用 SQLite 一致性快照保存旧版（含 WAL 中已提交的记录）。
         QSqlQuery version(db);
-        if(version.exec("SELECT max(version) FROM schema_migrations") && version.next() && version.value(0).toInt()==4){
+        if(version.exec("SELECT max(version) FROM schema_migrations") && version.next()
+           && (version.value(0).toInt()==4 || version.value(0).toInt()==5)){
+            const int existingVersion = version.value(0).toInt();
             version.finish();
             QSqlQuery backup(db);
             backup.prepare("VACUUM INTO ?");
-            backup.addBindValue(QDir(locations.backupDir).filePath("before-board-v5-"+suffix+".sqlite3"));
+            const QString backupName = existingVersion==4
+                ? QStringLiteral("before-board-v5-%1.sqlite3").arg(suffix)
+                : QStringLiteral("before-account-health-v6-%1.sqlite3").arg(suffix);
+            backup.addBindValue(QDir(locations.backupDir).filePath(backupName));
             if(!backup.exec()){
                 ok=false;
                 setStorageError(error,"UPGRADE_BACKUP","升级前备份失败，请检查磁盘空间和备份目录。");

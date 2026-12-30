@@ -33,7 +33,9 @@ bool verifyMigrationHistory(const QSqlDatabase &database, int *schemaVersion,
  * Creates schema_migrations when absent and applies only not-yet-recorded files,
  * in ascending order. Each file and its history row commit atomically. Re-running
  * on the current schema is a no-op. A modified checksum or newer schema aborts.
+ * A non-negative maximumVersion stops after that version (used for upgrade tests).
  */
-MigrationReport applyMigrations(QSqlDatabase database, StorageError *error = nullptr);
+MigrationReport applyMigrations(QSqlDatabase database, StorageError *error = nullptr,
+                                int maximumVersion = -1);
 
 } // namespace pulselab::storage

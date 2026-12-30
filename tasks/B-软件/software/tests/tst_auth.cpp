@@ -1,4 +1,5 @@
 #include "services/auth_service.h"
+#include "services/subject_device_service.h"
 #include "services/password_hasher.h"
 #include "storage/account_repository.h"
 #include "storage/database.h"
@@ -17,9 +18,11 @@
 #include <QTimer>
 #include <QDateTime>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -141,7 +144,7 @@ void AuthTest::migrationAddsLocalAccountsTable()
     StorageError error;
     const std::unique_ptr<Database> database = openDatabase(temp, &error);
     QVERIFY2(database != nullptr, qPrintable(describe(error)));
-    QCOMPARE(database->schemaVersion(&error), 5);
+    QCOMPARE(database->schemaVersion(&error), 6);
     QVERIFY2(!error.isError(), qPrintable(describe(error)));
 
     QSqlQuery columns(database->connection());
@@ -157,7 +160,7 @@ void AuthTest::migrationAddsLocalAccountsTable()
         QStringLiteral("kdf_algorithm"), QStringLiteral("kdf_iterations"),
         QStringLiteral("is_active"), QStringLiteral("created_at_utc_ms"),
         QStringLiteral("updated_at_utc_ms"), QStringLiteral("last_login_at_utc_ms"),
-        QStringLiteral("nickname"), QStringLiteral("phone_number")
+        QStringLiteral("nickname"), QStringLiteral("phone_number"), QStringLiteral("subject_id")
     }));
 
     // Plaintext-like BLOB payloads and arbitrary roles are rejected by SQLite.
@@ -185,7 +188,7 @@ void AuthTest::migrationAddsLocalAccountsTable()
     QVERIFY2(legacyLocations.prepare(&legacyError), qPrintable(describe(legacyError)));
     const QList<pulselab::storage::MigrationInfo> catalog = pulselab::storage::migrationCatalog(&legacyError);
     QVERIFY2(!legacyError.isError(), qPrintable(describe(legacyError)));
-    QCOMPARE(catalog.size(), 5);
+    QCOMPARE(catalog.size(), 6);
     QCOMPARE(catalog.at(0).version, 1);
     const QString legacyConnection =
         QStringLiteral("auth-v1-upgrade-%1").arg(QUuid::createUuid().toString(QUuid::Id128).left(12));
@@ -225,7 +228,7 @@ void AuthTest::migrationAddsLocalAccountsTable()
 
     const std::unique_ptr<Database> upgraded = Database::open(legacyLocations, &legacyError);
     QVERIFY2(upgraded != nullptr, qPrintable(describe(legacyError)));
-    QCOMPARE(upgraded->schemaVersion(&legacyError), 5);
+    QCOMPARE(upgraded->schemaVersion(&legacyError), 6);
     QVERIFY2(!legacyError.isError(), qPrintable(describe(legacyError)));
     QSqlQuery afterUpgrade(upgraded->connection());
     QVERIFY(afterUpgrade.exec(QStringLiteral("SELECT alias FROM subjects")));
@@ -253,6 +256,9 @@ void AuthTest::migrationAddsLocalAccountsTable()
     QVERIFY(afterUpgrade.next());
     QCOMPARE(afterUpgrade.value(0).toInt(),5);
     QCOMPARE(afterUpgrade.value(2).toString(),catalog.at(4).checksum);
+    QVERIFY(afterUpgrade.next());
+    QCOMPARE(afterUpgrade.value(0).toInt(),6);
+    QCOMPARE(afterUpgrade.value(2).toString(),catalog.at(5).checksum);
     QVERIFY(!afterUpgrade.next());
     QVERIFY(afterUpgrade.exec(QStringLiteral("SELECT COUNT(*) FROM app_users")));
     QVERIFY(afterUpgrade.next());
@@ -441,9 +447,10 @@ void AuthTest::loginUiShowsRequiredFieldsButtonsAndFailureText()
     const std::unique_ptr<Database> database = openDatabase(temp);
     QVERIFY(database != nullptr);
     AuthService auth(*database);
-    QVERIFY(auth.bootstrapAdministrator(QStringLiteral("admin_root"),
-                                        QStringLiteral("AdminPass#2026"),
-                                        QStringLiteral("AdminPass#2026")).succeeded());
+    const AuthResult administrator = auth.bootstrapAdministrator(
+        QStringLiteral("admin_root"), QStringLiteral("AdminPass#2026"),
+        QStringLiteral("AdminPass#2026"));
+    QVERIFY(administrator.succeeded());
     QVERIFY(auth.registerUser(QStringLiteral("alice_01"), QStringLiteral("AlicePass#2026"),
                               QStringLiteral("AlicePass#2026")).succeeded());
 
@@ -484,8 +491,12 @@ void AuthTest::loginUiShowsRequiredFieldsButtonsAndFailureText()
     window.loginIdEdit()->setText(QStringLiteral("admin_root"));
     window.passwordEdit()->setText(QStringLiteral("AdminPass#2026"));
     QTest::mouseClick(window.userLoginButton(), Qt::LeftButton);
-    QCOMPARE(window.messageLabel()->text(), QStringLiteral("ID或密码错误"));
-    QCOMPARE(authenticatedSpy.count(), 0);
+    QCOMPARE(authenticatedSpy.count(), 1);
+    const QList<QVariant> adminSignal = authenticatedSpy.takeFirst();
+    QCOMPARE(adminSignal.at(0).value<pulselab::services::AccountRole>(),
+             pulselab::services::AccountRole::Admin);
+    QCOMPARE(adminSignal.at(1).toString(), QStringLiteral("admin_root"));
+    QCOMPARE(adminSignal.at(2).toLongLong(), administrator.accountId);
 
     window.close();
     QTest::qWait(20);
@@ -578,7 +589,7 @@ void AuthTest::profileMigrationBackfillsNicknameFromLoginId()
     const QList<pulselab::storage::MigrationInfo> catalog =
         pulselab::storage::migrationCatalog(&error);
     QVERIFY2(!error.isError(), qPrintable(describe(error)));
-    QCOMPARE(catalog.size(), 5);
+    QCOMPARE(catalog.size(), 6);
     const QString legacyId = QStringLiteral("legacy_") + QString(25, QLatin1Char('a'));
     QCOMPARE(legacyId.size(), 32);
     const QByteArray oldSalt(16, '\x11');
@@ -633,7 +644,7 @@ void AuthTest::profileMigrationBackfillsNicknameFromLoginId()
 
     const std::unique_ptr<Database> upgraded = Database::open(locations, &error);
     QVERIFY2(upgraded != nullptr, qPrintable(describe(error)));
-    QCOMPARE(upgraded->schemaVersion(&error), 5);
+    QCOMPARE(upgraded->schemaVersion(&error), 6);
     QVERIFY2(!error.isError(), qPrintable(describe(error)));
     AccountRepository accounts(*upgraded);
     const auto account = accounts.accountByLoginId(legacyId);
@@ -997,6 +1008,169 @@ void AuthTest::accountSettingsUiSavesProfileAndLogsOut()
     QTRY_VERIFY_WITH_TIMEOUT(controller.mainWindow() == nullptr, 5000);
     QVERIFY(!login->isVisible());
     login->close();
+    QTest::qWait(20);
+}
+
+void AuthTest::linkedPersonalProfilesAndUserDeletionAreSafe()
+{
+    AuthTempDir temp;
+    QVERIFY2(temp.isValid(), qPrintable(temp.errorString()));
+    const std::unique_ptr<Database> database = openDatabase(temp);
+    QVERIFY(database != nullptr);
+    AuthService auth(*database);
+    const QString password = QStringLiteral("LinkedPass#2026");
+    const AuthResult admin = auth.bootstrapAdministrator(
+        QStringLiteral("admin_root"), QStringLiteral("AdminPass#2026"),
+        QStringLiteral("AdminPass#2026"));
+    QVERIFY(admin.succeeded());
+    QVERIFY(auth.accountProfile(admin.accountId)->subjectId == -1);
+
+    const AuthResult alice = auth.registerUser(QStringLiteral("alice_01"), password, password);
+    QVERIFY(alice.succeeded());
+    const auto aliceProfile = auth.accountProfile(alice.accountId);
+    QVERIFY(aliceProfile.has_value());
+    QVERIFY(aliceProfile->subjectId > 0);
+    QCOMPARE(aliceProfile->role, AccountRole::User);
+
+    QSqlQuery linked(database->connection());
+    linked.prepare(QStringLiteral(
+        "SELECT alias,account_owned,is_active FROM subjects WHERE id=?"));
+    linked.addBindValue(aliceProfile->subjectId);
+    QVERIFY(linked.exec() && linked.next());
+    QCOMPARE(linked.value(0).toString(), QStringLiteral("用户000002"));
+    QCOMPARE(linked.value(1).toInt(), 1);
+    QCOMPARE(linked.value(2).toInt(), 1);
+    linked.finish();
+
+    // 管理员能看到注册用户及其一一对应的档案，不含管理员自己。
+    auto accounts = auth.userAccounts();
+    QCOMPARE(accounts.size(), 1);
+    QCOMPARE(accounts.first().accountId, alice.accountId);
+    QCOMPARE(accounts.first().subjectId, aliceProfile->subjectId);
+
+    const AuthResult bob = auth.registerUser(QStringLiteral("bob_02"), password, password);
+    QVERIFY(bob.succeeded());
+    QVERIFY(auth.accountProfile(bob.accountId)->subjectId > 0);
+    QCOMPARE(auth.userAccounts().size(), 2);
+
+    // 只有活跃管理员能删普通账号；普通账号不能越权，管理员自己受保护。
+    QCOMPARE(auth.deleteUserAccount(alice.accountId, bob.accountId).status,
+             AuthStatus::InvalidCredentials);
+    QCOMPARE(auth.deleteUserAccount(admin.accountId, admin.accountId).status,
+             AuthStatus::AdministratorProtected);
+    QCOMPARE(auth.deleteUserAccount(admin.accountId, 999999).status,
+             AuthStatus::AccountNotFound);
+    QVERIFY(auth.accountProfile(bob.accountId).has_value());
+    QVERIFY(auth.accountProfile(admin.accountId).has_value());
+
+    const auto bobSubject = auth.accountProfile(bob.accountId)->subjectId;
+    QCOMPARE(auth.deleteUserAccount(admin.accountId, alice.accountId).status, AuthStatus::Ok);
+    QVERIFY(!auth.accountProfile(alice.accountId).has_value());
+    QCOMPARE(auth.authenticate(QStringLiteral("alice_01"), password, AccountRole::User).status,
+             AuthStatus::InvalidCredentials);
+    accounts = auth.userAccounts();
+    QCOMPARE(accounts.size(), 1);
+    QCOMPARE(accounts.first().accountId, bob.accountId);
+
+    // 删除登录账号只停用其个人档案；档案仍保存在受测者表供历史数据回溯。
+    linked.prepare(QStringLiteral("SELECT is_active,account_owned FROM subjects WHERE id=?"));
+    linked.addBindValue(aliceProfile->subjectId);
+    QVERIFY(linked.exec() && linked.next());
+    QCOMPARE(linked.value(0).toInt(), 0);
+    QCOMPARE(linked.value(1).toInt(), 1);
+    linked.finish();
+    QVERIFY(auth.accountProfile(admin.accountId).has_value());
+
+    const AuthResult carol = auth.registerUser(QStringLiteral("carol_03"), password, password);
+    QVERIFY(carol.succeeded());
+    QVERIFY(auth.accountProfile(carol.accountId)->subjectId > 0);
+    QVERIFY(auth.accountProfile(carol.accountId)->subjectId != bobSubject);
+    QCOMPARE(auth.userAccounts().size(), 2);
+}
+
+void AuthTest::mainWindowChoosesMemberAndAdminDirectoryModes()
+{
+    AuthTempDir temp;
+    QVERIFY2(temp.isValid(), qPrintable(temp.errorString()));
+    const std::unique_ptr<Database> database = openDatabase(temp);
+    QVERIFY(database != nullptr);
+    AuthService auth(*database);
+    const QString password = QStringLiteral("ModePass#2026");
+    const AuthResult admin = auth.bootstrapAdministrator(
+        QStringLiteral("admin_root"), QStringLiteral("AdminPass#2026"),
+        QStringLiteral("AdminPass#2026"));
+    QVERIFY(admin.succeeded());
+    const AuthResult member = auth.registerUser(QStringLiteral("alice_01"), password, password);
+    QVERIFY(member.succeeded());
+    QVERIFY(auth.changeNickname(member.accountId, QStringLiteral("小艾同学")).status
+            == ProfileStatus::Ok);
+    pulselab::services::SubjectDeviceService directory(*database);
+
+    MainWindow memberWindow(&directory, nullptr, nullptr, nullptr, nullptr, nullptr,
+                            &auth, AccountRole::User, member.accountId);
+    memberWindow.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&memberWindow));
+    auto *memberCard = memberWindow.findChild<QWidget *>(QStringLiteral("memberProfileCard"));
+    auto *height = memberWindow.findChild<QDoubleSpinBox *>(QStringLiteral("memberHeightInput"));
+    auto *weight = memberWindow.findChild<QDoubleSpinBox *>(QStringLiteral("memberWeightInput"));
+    auto *bmi = memberWindow.findChild<QLabel *>(QStringLiteral("memberBmiValue"));
+    auto *category = memberWindow.findChild<QLabel *>(QStringLiteral("memberBmiCategory"));
+    auto *save = memberWindow.findChild<QPushButton *>(QStringLiteral("memberProfileSaveButton"));
+    auto *add = memberWindow.findChild<QPushButton *>(QStringLiteral("headerAddSubjectButton"));
+    QVERIFY(memberCard && height && weight && bmi && category && save && add);
+    QVERIFY(memberCard->isVisible());
+    QVERIFY(!add->isVisible());
+    height->setValue(168.0);
+    weight->setValue(60.0);
+    QCOMPARE(bmi->text(), QStringLiteral("21.3"));
+    QCOMPARE(category->text(), QStringLiteral("正常"));
+    save->click();
+    QTest::qWait(80);
+    const auto stored = directory.profile(auth.accountProfile(member.accountId)->subjectId);
+    QVERIFY(stored.has_value());
+    QCOMPARE(stored->heightCm, 168.0);
+    QCOMPARE(stored->weightKg, 60.0);
+    memberWindow.close();
+    QTest::qWait(20);
+
+    MainWindow adminWindow(&directory, nullptr, nullptr, nullptr, nullptr, nullptr,
+                           &auth, AccountRole::Admin, admin.accountId);
+    adminWindow.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&adminWindow));
+    add = adminWindow.findChild<QPushButton *>(QStringLiteral("headerAddSubjectButton"));
+    QVERIFY(add && add->isVisible());
+    QVERIFY(!adminWindow.findChild<QWidget *>(QStringLiteral("memberProfileCard")));
+    auto *deleteButton = adminWindow.findChild<QPushButton *>(
+        QStringLiteral("userAccountDelete_%1").arg(member.accountId));
+    QVERIFY(deleteButton && deleteButton->isVisible());
+    QCOMPARE(deleteButton->text(), QStringLiteral("删除账号"));
+    bool linkedNameFound = false;
+    for (auto *label : adminWindow.findChildren<QLabel *>()) {
+        linkedNameFound = linkedNameFound || label->text() == QStringLiteral("小艾同学");
+    }
+    QVERIFY(linkedNameFound);
+    const qint64 archivedSubjectId = auth.accountProfile(member.accountId)->subjectId;
+    QTimer::singleShot(0, deleteButton, [&] {
+        auto *confirmation = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        if (confirmation) {
+            confirmation->button(QMessageBox::Yes)->click();
+        }
+    });
+    deleteButton->click();
+    QTest::qWait(160);
+    QVERIFY(!auth.accountProfile(member.accountId).has_value());
+    QVERIFY(!adminWindow.findChild<QPushButton *>(
+        QStringLiteral("userAccountDelete_%1").arg(member.accountId)));
+    const auto archivedProfile = directory.profile(archivedSubjectId);
+    QVERIFY(archivedProfile.has_value());
+    QCOMPARE(archivedProfile->heightCm, 168.0);
+    for (const auto &subject : directory.subjects()) {
+        if (subject.id == archivedSubjectId) {
+            QVERIFY(!subject.isActive);
+            QVERIFY(subject.accountOwned);
+        }
+    }
+    adminWindow.close();
     QTest::qWait(20);
 }
 

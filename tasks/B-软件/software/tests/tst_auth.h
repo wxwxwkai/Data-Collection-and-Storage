@@ -20,4 +20,6 @@ private slots:
     void profileMigrationBackfillsNicknameFromLoginId();
     void profileSettingsValidateAndPersistSecurely();
     void accountSettingsUiSavesProfileAndLogsOut();
+    void linkedPersonalProfilesAndUserDeletionAreSafe();
+    void mainWindowChoosesMemberAndAdminDirectoryModes();
 };

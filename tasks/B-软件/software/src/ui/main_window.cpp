@@ -71,6 +71,9 @@ MainWindow::MainWindow(services::SubjectDeviceService *directory,
                        services::AlertService *alerts,
                        services::HistoryService *history,
                        services::ReportService *reports,
+                       services::AuthService *auth,
+                       services::AccountRole role,
+                       qint64 accountId,
                        QWidget *parent)
     : QMainWindow(parent)
 {
@@ -121,9 +124,15 @@ MainWindow::MainWindow(services::SubjectDeviceService *directory,
     }
     mainColumn->addWidget(m_stack,1);
 
-    PreviewPage *subjectPage = directory
-        ? static_cast<PreviewPage *>(new SubjectDevicePage(*directory, m_stack))
-        : static_cast<PreviewPage *>(new SubjectDevicePage(m_stack));
+    PreviewPage *subjectPage = nullptr;
+    if (directory) {
+        subjectPage = static_cast<PreviewPage *>(
+            new SubjectDevicePage(*directory, m_stack,
+                                  auth, accountId,
+                                  role == services::AccountRole::User));
+    } else {
+        subjectPage = static_cast<PreviewPage *>(new SubjectDevicePage(m_stack));
+    }
     PreviewPage *connectionPage = acquisition && directory
         ? static_cast<PreviewPage *>(new ConnectionPage(*acquisition, *directory, m_stack))
         : static_cast<PreviewPage *>(new ConnectionPage(m_stack));
@@ -147,10 +156,12 @@ MainWindow::MainWindow(services::SubjectDeviceService *directory,
     auto *past=dynamic_cast<HistoryWorkspace*>(historyPage);
     auto *output=dynamic_cast<ReportWorkspace*>(reportPage);
     if(past){
-        static_cast<SubjectDevicePage*>(subjectPage)->openHistory=[this,past](qint64 id){
-            navigateTo(4);
-            past->browseSubject(id);
-        };
+        if (auto *directoryPage = dynamic_cast<SubjectDevicePage *>(subjectPage)) {
+            directoryPage->openHistory = [this, past](qint64 id) {
+                navigateTo(4);
+                past->browseSubject(id);
+            };
+        }
     }
     if(past && output){
         connect(past->findChild<QPushButton*>("exportSelected"),&QPushButton::clicked,this,[this,past,output]{

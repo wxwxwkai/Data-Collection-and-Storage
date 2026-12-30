@@ -6,18 +6,24 @@
 
 在原程序的实时脉搏监测页选择「实板 · PLS00001」。也可启动独立的 PulseLabHardware 教学工作台，使用同一批页面与服务，教学数据库与登录库隔离。详见[实板操作与验证](docs/esp32-live.md)。
 
+## 当前账号、个人档案与 BMI（2026-12-30，模式 v6）
+
+普通用户注册时自动建立一份与之唯一关联的个人受测者档案。普通用户登录后在“受测者与设备管理”页看到的是**我的个人档案**（年龄、性别、身高、体重、备注及即时 BMI 分类）和仍可操作的**采集设备**卡片；管理员登录后保留受测者档案全表，普通用户的档案行显示其昵称、登录 ID、“普通用户”标记和“删除账号”按钮，管理员仍可新增/维护教学受测者和设备。删除普通账号只删除 `app_users` 行并停用关联档案，档案与历史数据保留；管理员账号受保护。
+
+登录页保留一个“用户登录”按钮，按凭据自动识别管理员/普通用户。BMI 仅作中国成人教学参考：低于 18.5 偏瘦、18.5–23.9 正常、24.0–27.9 超重、不低于 28.0 肥胖，不作医学诊断。模式 v6 为 `app_users` 增加 `subject_id` 唯一关联、为 `subjects` 增加 `account_owned`、为 `subject_notes` 增加身高体重；详见 **[个人档案、BMI 与账号管理验收](docs/account-health-profiles.md)**。
+
 ## 原无硬件阶段记录
 
 > 当时按照《[软件任务卡](../任务卡.md)》`B-SW-v1.0` 完成了**步骤 01–11 的全部无硬件功能**：原生 C++/Qt 登录与本机账号、受测者与模拟设备目录、版本配置快照/合成源与回放、可配置信号处理，以及**实时监测入库、教学阈值告警与确认、历史趋势和 PDF/CSV 报告导出**。`PulseLab.exe` 启动先显示登录页；成功进入同一工作区后，界面 3 用真实 `PulseLab.PPG.Reference/1.0.0` 处理固定种子合成 ADC，实时显示原始/滤波波形、心率、质量与累计条数，并将处理结果、会话和告警落库；界面 4 可保存新规则版本、查看不可变告警并确认处理；界面 5 从 SQLite 查询、按时间桶聚合与列出明细；界面 6 导出原生 PDF 或 UTF-8 BOM CSV 并保留审计记录。界面 1、2 的目录和配置快照继续工作，账号仍支持修改昵称/密码、绑定本机手机号和退出登录。该阶段未接入 ESP32；告警仅教学提示，不是医疗诊断。步骤 07–11 复用模式 v4，没有新增迁移或新的测试用例。**2026-12-28 已按 A 的验收问题清单修复 SW-DEF-0001～0006，并保留原软件、无新增测试用例**；修复口径与只读复核见 [步骤07–11工作流与验收修复](docs/monitoring-workflow.md)。
 
 ## 启动后先做什么
 
-首次使用时，点击“注册用户账号”，填写 ID、密码和确认密码。注册成功后会自动填入 ID，输入密码并点击“用户登录”或按回车即可。无需创建管理员或绑定手机号。旧管理员账号保留在本机，不能通过用户入口登录。
+首次使用时，点击“注册用户账号”，填写 ID、密码和确认密码。注册成功后会自动填入 ID，输入密码并点击“用户登录”或按回车即可。无需绑定手机号。旧管理员账号同样从该按钮登录，由凭据自动识别角色。
 
 - 账号 ID：3–32 位 ASCII 字母、数字、下划线、点或短横线，不区分大小写判重；ID 不是受测者的教学假名。屏幕显示昵称，不把登录 ID 当作可随意改动的姓名。
 - 密码：6–128 位，两次输入相同。只存随机盐和 PBKDF2-HMAC-SHA256（210000 次迭代）派生值，不保存明文。没有默认密码、不发短信、不访问网络。
 - **账户设置**：登录后的左下角头像昵称按钮打开原生弹窗。昵称页可改 1–24 个 Unicode 字符的显示昵称，保存后侧栏即时刷新；密码页验证当前密码，新密码 6–128 位且不得与旧密码相同，成功后旧密码失效并重新加盐派生；手机号页可填写或更换一个 11 位大陆手机号，唯一约束保证一号只能绑定一个本机账号，改绑即释放旧号。手机号仅为本机可选资料，不发送验证码，不用于登录或找回密码；未绑定时可留空。左侧底部“退出登录”关闭工作台和弹窗，返回干净的登录页。
-- **受测者与模拟设备目录**：在界面 1 可新增教学假名、改名、停用/重新启用受测者；可登记、改名、停用/重新启用模拟设备。每一条设备记录醒目标注 `SIMULATED` 并带 `SIM-XXXXXX` 编号，不冒充真实硬件；真实硬件当前只有“未接入”边界，没有串口连接或伪造在线。所有有效操作从 SQLite 回读，重开程序仍在；停用只是保留记录并禁止后续选用，不删历史。
+- **受测者与设备管理（界面 1）**：普通用户看到自动关联的个人档案并能填写身高体重/BMI，右侧采集设备卡片保留；管理员看到完整受测者目录和注册用户管理，可确认删除普通账号。教学受测者仍支持新增/改名/停用启用；数据库与硬件联调页面沿用当前提交的真实设备与教学模式。所有有效操作从 SQLite 回读，停用或注销账号只保留记录，不删除历史。
 - **配置、模拟源与合成回放（界面 2）**：可配置采样率、滤波方法/窗口、心率窗口与上下限，恢复默认或保存为新的不可变配置版本；重开后读回最新版本。开始采集时固化当前版本为会话冻结快照，运行中再保存只产生下一版本，不重新解释本次数据。可选择固定种子的实时合成生成（六种场景）或严格校验的合成回放，进行开始、暂停/继续、停止，查看原始 ADC 整数、计数、缺口和 `SIMULATED` 状态。真实串口与硬件校准只显示“待 A 协议与校准文档，尚未实现”；界面 2 不打开串口、不写原始样本、不产生仿真临床结论。
 - 详细流程、职责、安全行为和实测证据见 **[本地账号注册、登录与账户设置](docs/authentication.md)**、**[受测者与模拟设备目录](docs/subject-device-directory.md)** 与 **[配置、模拟数据源与合成回放](docs/synthetic-acquisition.md)**。
 
@@ -28,7 +34,7 @@
 | 顺序 | 原生 Qt Widgets 界面 | 当前性质 | 预览 |
 |---:|---|---|---|
 | 00 | 本地账号登录 | 真实启动入口，账号校验与本地数据库 | [00-login.png](docs/previews/00-login.png) |
-| 01 | 受测者与设备管理 | **步骤 04 真实目录**，新增/改名/停用/启用持久化 | [01-subject-devices.png](docs/previews/01-subject-devices.png) |
+| 01 | 受测者与设备管理 | **普通用户个人档案**：自动关联档案、个人信息/身高体重/BMI即时展示与保存，右侧保留采集设备 | [01-subject-devices.png](docs/previews/01-subject-devices.png) |
 | 02 | 连接与校准 | **步骤 05 真实无硬件工作区**：配置快照、固化版本、合成生成/回放、暂停/停止与波形；真实串口和校准待步骤 12 | [02-connection-calibration.png](docs/previews/02-connection-calibration.png) |
 | 03 | 实时脉搏监测 | **步骤 07 真实工作台**：真实参考算法、原始/滤波双波形、固化的配置/规则版本、监控线程写入 SQLite；断流清空旧读数并按新窗恢复 | [03-monitoring.png](docs/previews/03-monitoring.png) |
 | 04 | 异常告警 | **步骤 08 真实工作台**：教学阈值规则版本化保存、严格越限且持续触发、不可变告警记录与独立确认处理 | [04-alerts.png](docs/previews/04-alerts.png) |
@@ -37,8 +43,9 @@
 | 07 | 账户设置：昵称 | 真实原生弹窗 | [07-account-settings.png](docs/previews/07-account-settings.png) |
 | 08 | 账户设置：登录密码 | 真实原生弹窗 | [08-account-password.png](docs/previews/08-account-password.png) |
 | 09 | 账户设置：手机号 | 真实原生弹窗 | [09-account-phone.png](docs/previews/09-account-phone.png) |
+| 10 | 管理员：受测者与设备管理 | 完整目录、普通用户关联行与删除账号入口 | [10-admin-subject-devices.png](docs/previews/10-admin-subject-devices.png) |
 
-所有预览由真实 Qt `LoginWindow`、`AccountSettingsDialog`、`MainWindow` 及页面控件渲染，不是网页截图或设计稿。登录成功前工作台与预览内容不可见。`docs/previews` 是截图目录名；界面 01–06 都是真实工作台：`SubjectDevicePage` 读取实际目录，`ConnectionPage` 配置合成源/回放，界面 03 的监测线程处理合成流并入库，界面 04 读取规则/告警及确认记录，界面 05 查询 SQLite 结果并按桶绘图，界面 06 导出并列出本次实际生成的 PDF/CSV。捕获脚本只在临时 SQLite 中创建一次性演示账号、3 个演示假名、2 台模拟设备（各有一个停用状态），随后真实保存并启用规则 v1、运行 `NORMAL_FAST` 合成流直到有效心率/告警出现，暂停并结束、查询历史、导出 PDF 和 CSV 后再保存截图。图中的 `preview_user`、`小艾同学`、`138****8000`、`教学受试者甲/乙/丙`、`模拟脉搏采集器 A/B`、`SIM-…` 及所有读数都不是默认资料、预置测量或真实硬件数据。
+所有预览由真实 Qt `LoginWindow`、`AccountSettingsDialog`、`MainWindow` 及页面控件渲染，不是网页截图或设计稿。`docs/previews` 是截图目录名；界面 01 为普通用户的真实个人档案与设备页（演示资料 168.0 cm / 60.0 kg，BMI 21.3 正常），10 为同一临时数据库切换管理员后看到的完整目录（“小艾同学”显示普通用户标记与“删除账号”）；02–06 继续由真实配置/监测/告警/历史/报告页面运行生成。捕获脚本只在临时 SQLite 中创建一次性演示资料，随后真实保存并启用规则、运行合成流、查询历史、导出 PDF 和 CSV 后再保存截图。图中的 `preview_user`、`小艾同学`、`preview_admin`、`138****8000`、教学受试者及所有读数都不是默认资料、预置测量或真实硬件数据；合成回放截图不当作新增个人档案/账号管理功能的实板测试。
 
 ## 环境与实测基线
 
@@ -77,19 +84,19 @@ scripts\build.cmd -Configuration Debug
 REM 启动真正的登录窗口；成功登录后进入工作台
 scripts\run.cmd
 
-REM 构建并运行全部六套 Qt Test，使用 Qt offscreen
+REM 构建并运行全部七套 Qt Test，使用 Qt offscreen
 scripts\test.cmd
 
-REM 重新捕获登录页、账户设置三页及六个主窗口页面为 PNG（含运行中的界面 2、3和实际导出后的 04–06）
+REM 重新捕获登录页、个人/管理员页、账户设置三页及主窗口页面为 PNG（共十一张）
 scripts\capture.cmd
 ```
 
-`build.cmd -Clean` 向 CMake 传 `--clean-first`。要彻底重建时先关闭 PulseLab，再删除被忽略的 `build\windows` 并运行 `scripts\configure.cmd`。预设 `windows`、`windows-release`、`windows-debug` 使用 `CMAKE_BUILD_PARALLEL_LEVEL=1` 避开本机 MSVC 18 单目标预设的静默失败；`test.cmd` 当前实际构建 `tst_ui_smoke`、`tst_auth`、`tst_directory`、`tst_acquisition`、`tst_processing`、`tst_storage` 六个目标后运行 CTest。
+`build.cmd -Clean` 向 CMake 传 `--clean-first`。要彻底重建时先关闭 PulseLab，再删除被忽略的 `build\windows` 并运行 `scripts\configure.cmd`。预设 `windows`、`windows-release`、`windows-debug` 使用 `CMAKE_BUILD_PARALLEL_LEVEL=1` 避开本机 MSVC 18 单目标预设的静默失败；`test.cmd` 当前实际构建并运行 `pulse_controls`、`pulse_ui_smoke`、`pulse_auth`、`pulse_directory`、`pulse_acquisition`、`pulse_processing`、`pulse_storage` 七个测试目标后运行 CTest。
 
 默认 Release 输出在 `build/windows/bin/Release`：
 
 - `PulseLab.exe`：桌面应用，启动先显示登录页；需要 Qt 运行库，开发时用 `scripts\run.cmd`。
-- `tst_ui_smoke.exe`、`tst_auth.exe`、`tst_directory.exe`、`tst_acquisition.exe`、`tst_processing.exe`、`tst_storage.exe`：六套测试可执行文件。
+- `pulse_controls.exe`、`tst_ui_smoke.exe`、`tst_auth.exe`、`tst_directory.exe`、`tst_acquisition.exe`、`tst_processing.exe`、`tst_storage.exe`：七套测试可执行文件。
 - `pulselab_db.exe`：步骤 03 本地存储管理命令。
 - `pulselab_signal_reference.exe`：步骤 06 独立样例工具，对真实参考库运行六种默认合成场景并写 JSON；不链接进 `PulseLab.exe`。
 - `pulse_preview_capture.exe`：只用于开发捕获预览/截图，不链接进应用。
@@ -98,7 +105,7 @@ scripts\capture.cmd
 
 ### 本地数据位置
 
-应用不提供远程账号服务。启动时打开 `StorageLocations::fromEnvironment()` 的本地 SQLite 数据库，并自动应用内嵌迁移；当前模式版本为 **4**。数据根目录优先级：显式 `PULSELAB_DATA_DIR` 环境变量（管理命令还可显式 `--data-root`）→ 默认 Qt `AppLocalDataLocation/PulseLab`。根目录下派生 `db/pulselab.sqlite3`、`backups/`、`exports/`、`attachments/`。
+应用不提供远程账号服务。启动时打开 `StorageLocations::fromEnvironment()` 的本地 SQLite 数据库，并自动应用内嵌迁移；当前模式版本为 **6**。数据根目录优先级：显式 `PULSELAB_DATA_DIR` 环境变量（管理命令还可显式 `--data-root`）→ 默认 Qt `AppLocalDataLocation/PulseLab`。根目录下派生 `db/pulselab.sqlite3`、`backups/`、`exports/`、`attachments/`。
 
 例如在命令提示符中启动独立教学数据目录：
 
@@ -111,7 +118,7 @@ scripts\run.cmd
 
 ## 存储、备份与恢复
 
-当前是 SQLite **模式 v4**：15 张 `STRICT` 表（含模式版本表与 `app_users`）、17 个显式索引、4 个内嵌迁移，资源文件为 `db/0001_initial_schema.sql`、`db/0002_local_accounts.sql`、`db/0003_account_profile.sql` 与 `db/0004_subject_directory_update.sql`。v1/v2/v3 旧库启动时只追加缺失迁移，不重写已交付迁移，不删业务数据。v4 不新增表或索引，仅重建 `subjects` 更新守卫：允许修正教学假名、切换启用状态及更新时间，继续锁定主键/创建时间并禁止删除受测者；`devices` 的更新守卫继续只允许显示名、启用状态及更新时间，设备号、来源和创建时间不可改。步骤 05 复用已有的 `config_snapshots`：服务校验后按版本追加，已有版本的整表禁改删触发器仍生效；没有新增表、索引或迁移。详细字段见 **[SQLite 数据字典](docs/data-dictionary.md)**，迁移/约束/事务/备份历史验收见 **[存储层实现与验收记录](docs/storage.md)**（该记录保留步骤 03 当时 v1 的历史测试事实，后增 v2–v4 以本文、数据字典、认证、目录和模拟采集文档为准）。
+当前是 SQLite **模式 v6**：18 张 `STRICT` 表、19 个显式索引、6 个内嵌迁移（`0001_initial_schema.sql`、`0002_local_accounts.sql`、`0003_account_profile.sql`、`0004_subject_directory_update.sql`、`0005_board_measurements.sql`、`0006_account_subject_health.sql`）。旧库启动时只追加缺失迁移，不重写已交付迁移，不删业务数据。v5 新增板卡测量扩展表 `board_measurements`、`board_events` 与受测者备注表 `subject_notes`；v6 为 `app_users` 增加指向 `subjects` 的唯一 `subject_id`、为 `subjects` 增加 `account_owned`、为 `subject_notes` 增加有范围约束的身高/体重，并回填已有普通账号的个人档案。打开 v4 或 v5 旧库时分别先生成 `before-board-v5-*` 或 `before-account-health-v6-*` 一致性备份。详细字段见 **[SQLite 数据字典](docs/data-dictionary.md)** 与 **[个人档案、BMI 与账号管理验收](docs/account-health-profiles.md)**；旧文档中 v1–v4、六套或十张等数字是相应步骤的历史实测口径。
 
 `pulselab_db.exe` 仍提供 `init`、`info`、`backup`、`validate-backup`、`restore-backup`，退出码 0 成功、1 用法错误、2 存储/校验错误：
 
@@ -124,7 +131,7 @@ build\windows\bin\Release\pulselab_db.exe restore-backup build\windows\demo\back
 build\windows\bin\Release\pulselab_db.exe --data-root build\windows\demo\restored-root info
 ```
 
-若直接运行 exe 找不到 Qt DLL，用脚本配置的环境或按上一节准备 Qt。一致性备份用 SQLite `VACUUM INTO`，伴随 `.json` 清单记录 SHA-256、文件大小、模式版本、**15 张表行数**；正式备份应把同名 `.sqlite3` 与 `.json` 一并保存。`validate-backup` 只读检查完整性/外键/模式/摘要，恢复只接受不存在或空的新根目录，不覆盖现有库。账号表、受测者与模拟设备记录也参与备份与恢复；密码仍仅为加盐派生值，本机手机号是明文可选账号资料。
+若直接运行 exe 找不到 Qt DLL，用脚本配置的环境或按上一节准备 Qt。一致性备份用 SQLite `VACUUM INTO`，伴随 `.json` 清单记录 SHA-256、文件大小、模式版本、**18 张表行数**；正式备份应把同名 `.sqlite3` 与 `.json` 一并保存。`validate-backup` 只读检查完整性/外键/模式/摘要，恢复只接受不存在或空的新根目录，不覆盖现有库。账号表、受测者与设备记录也参与备份与恢复；密码仍仅为加盐派生值，本机手机号是明文可选账号资料，个人档案只保存用户主动填写的健康参考值。
 
 ## 工程分层
 
@@ -142,11 +149,11 @@ build\windows\bin\Release\pulselab_db.exe --data-root build\windows\demo\restore
 | `tst_directory` | `tests/tst_directory.cpp` | 步骤04两段集成测试：真实 SQLite 服务校验/新增/改名/停用启用/重开；真实 `SubjectDevicePage` 点击输入、错误提示、编辑取消、持久化、模拟来源标记、长文本/计数/滚动与重开 |
 | `tst_acquisition` | `tests/tst_acquisition.*` | 步骤05八项 Qt Test：配置校验与JSON存储往返、快照版本/重开/不可变、六场景固定种子重复性、采样率/暂停/队列限流/缺段、回放严格校验与合成来源隔离、真实连接页保存/固化/新版本/暂停停止与硬件待办提示 |
 | `tst_processing` | `tests/tst_processing.*` | 步骤06十项业务 Qt Test（直接运行含 init/cleanup 共12 passed）：滤波因果口径/偶奇窗口/元数据、预热无 BPM、正常/噪声/接触/无信号/饱和/缺段、配置范围不可绕过、30/240 bpm 与 25/250 Hz 边界误差、缺口/时间跳变/重置/确定性 |
-| `tst_storage` | `tests/tst_storage.*` | 存储测试：迁移/幂等/摘要、路径/pragma/索引计划、仓储往返、拒绝非法事实、批次回滚、告警确认追加、备份恢复隔离、篡改/目标拒绝；适配模式 v4、目录更新及配置快照语义 |
+| `tst_storage` | `tests/tst_storage.*` | 存储测试：模式 v5→v6 原子升级与备份、迁移/幂等/摘要、路径/pragma/索引计划、仓储往返、拒绝非法事实、批次回滚、告警确认追加、备份恢复隔离、篡改/目标拒绝 |
 | `pulselab_signal_reference` | `tools/signal_reference.cpp` | 步骤06固定合成样例生成器：调用真实处理库，输出样本/配置/算法版本/逐场景最终结果到 `docs/samples/signal-processing-reference.json` |
-| `pulse_preview_capture` | `tests/preview_capture.cpp` | 独立开发/验收工具：在可清理的临时根准备演示数据，实际保存规则、运行合成快速心率并等待告警/结果落库，执行趋势查询及 PDF/CSV 导出，校验 PDF 头和 CSV 43 列对齐后保存十张真实 Qt 控件截图；不链接进应用 |
+| `pulse_preview_capture` | `tests/preview_capture.cpp` | 独立开发/验收工具：在可清理的临时根准备普通用户/管理员与演示数据，保存个人资料、导出规则/合成运行/历史/PDF/CSV 后保存十一张真实 Qt 控件截图；不链接进应用 |
 
-中文源码路径下本机 AUTOMOC 对该工程的 `Q_OBJECT` 目标失败，因此 `pulselab_datasource`、`pulselab_ui`、`tst_ui_smoke`、`tst_auth`、`tst_acquisition` 关闭 AUTOMOC 并维护手工生成 MOC；修改这些目标带 `Q_OBJECT` 的头文件后必须重新生成相应 MOC。`tst_storage` 与 `tst_directory` 不定义 `Q_OBJECT`，也保持 `AUTOMOC OFF` 的普通 C++/Qt 编译。这仍是纯 C++/Qt 原生构建，不引入外部代码生成运行时或脚本依赖。
+当前构建由 CMake `AUTOMOC ON` 自动处理 Qt 元对象与 `Q_OBJECT` 头文件；此前中文源码路径下手动生成 MOC 的说明已过时。构建只使用本机 Qt 与 MSVC/CMake，不引入 Web、Python 运行时或网络服务。
 
 ## 历史验证记录（步骤 06 收尾时实测；步骤 07–11 增补见下一节）
 
@@ -172,12 +179,11 @@ Qt offscreen 环境可能打印 `QFontDatabase: Cannot find font directory` 警�
 
 ## 当前边界与明确未做
 
-- **界面 1–6 均为真实 Qt 工作区**：目录、配置/合成源继续工作；界面 3 的“开始监测/暂停采集/结束监测”会按冻结快照消费合成原始样本、运行参考算法并落库结果与会话；界面 4 的规则保存、告警确认以及界面 5 的查询、界面 6 的导出都是真实服务调用（不依赖真实硬件）。
-- **步骤06算法库已接入界面3**：`pulselab_processing` 对合成ADC流实时处理，无效状态不出BPM；`MonitoringService` 在预热不足时跳过输出，在质量不合格/缺段时不产生告警并保留结果追溯。独立 `ConnectionPage`（界面2）仍只驱动原始模拟/回放，不自动等于界面3的持久监测会话。
-- 步骤 04 的“设备”仅指**本地模拟设备登记**；没有检测到货设备、没有真实串口、没有校准、没有在线心跳。设备显示的是登记/启用状态和来源，不是已连接的真实硬件。
-- 步骤 05 的合成源/合成回放只用于开发与教学演示，不是实测数据；步骤 07–11 的实时监测只消费 `SIMULATED` 合成流，原始样本、处理结果、会话、告警与导出审计均写入本地 SQLite。界面 3 的暂停不产生新样本、继续有界补发；结束监测会收尾会话且未完成窗口不生成心率结果。步骤 07–11 已交付的是**无硬件完整软件闭环**；真实串口、真实校准、ESP32 联调仍未开始，不能用合成演示当作实测或诊断。
-- 账号增补含注册、用户登录、修改本人昵称/登录密码、可选本机手机号绑定和退出重登；没有默认管理员/默认密码、短信/邮箱验证码、手机号登录或找回密码、管理员用户管理页、角色级业务权限细分、云同步。手机号仅作本机可选资料，不做运营商/持有者验证。
-- 不登记真实受测者身份，不采集身份证号、病历或人脸；教学业务只用教学假名，账号表与教学业务数据独立。手机号只存于账号表，写入教学数据的仍是教学假名。
-- 受测者与设备“停用”保留数据库记录与历史，不提供物理删除；步骤 07 及之后的持久监测会话只允许选择仍启用的项目和对应来源，历史结果继续保留。界面 2 的快速合成/回放工作区仍是步骤 05 的内存预览，不与界面 3 的持久监测会话混作一条；合成数据始终不作为真实测量。
+- **界面 1–6 均为真实 Qt 工作区**：界面 1 提供普通用户个人档案/BMI 与管理员用户管理，界面 2–6 保留配置、模拟/回放、监测、告警、历史和导出。步骤 07–11 的规则保存、告警确认、聚合查询、PDF/CSV 导出都是真实服务调用。
+- **算法服务链路保持同一数据口径**：`pulselab_processing` 对合成或实板输入按相同参考算法处理，无效状态不出 BPM；`MonitoringService` 在预热不足时跳过输出，在质量不合格/缺段时不产生告警并保留结果追溯。项目已联通 ESP32 实板并完成采集端实板采样；本机 Qt 业务验收截图使用 `SIMULATED` 合成回放复现个人档案、账号和业务链路，不把回放截图冒充实板端到端验证，实板操作见[ESP32 实板联调](docs/esp32-live.md)。
+- 合成源/合成回放只用于开发、教学与回归验证，不是临床实测；原始样本、处理结果、会话、告警与导出审计均写入本地 SQLite。界面 3 的暂停不产生新样本、继续有界补发；结束监测会收尾会话且未完成窗口不生成心率结果；合成数据不等于诊断。
+- 账号提供注册、单一登录入口、昵称/密码修改、本机可选手机号绑定与退出。管理员可查看关联普通用户的档案并删除普通账号；不提供默认管理员/默认密码、短信或邮箱验证码、手机号登录、找回密码、管理员删除或提权、云同步。手机号仅作本机可选资料，不做运营商/持有者验证。
+- 不登记真实受测者身份，不采集身份证号、病历或人脸；教学业务使用教学假名或普通用户自建个人档案，账号凭据与个人档案、历史数据分表保存。普通账号注销只删除账号登录行并停用关联档案；档案、教学受测者、设备与历史记录不做物理删除，以保留追溯。
+- 受测者与设备“停用”保留记录与历史；持久监测会话只允许选择仍启用的项目和对应来源。界面 2 的快速合成/回放工作区仍是交互预览，不与界面 3 的持久监测会话混作一条；合成数据始终不作为真实测量。
 
-步骤 01–11 口径与实装文档：[模块与技术实现介绍](docs/modules-and-technologies.md)、[架构边界](docs/architecture.md)、[数据字典（SQLite v4）](docs/data-dictionary.md)、[本地账号注册、登录与账户设置](docs/authentication.md)、[受测者与模拟设备目录](docs/subject-device-directory.md)、[配置、模拟数据源与合成回放](docs/synthetic-acquisition.md)、[信号处理参考算法与验收](docs/signal-processing.md)、[步骤07–11工作流与验收修复](docs/monitoring-workflow.md)、[待硬件确认事项](docs/requests-to-hardware.md)、[需求追踪](docs/requirements-traceability.md)、[存储层验收记录](docs/storage.md)。
+当前账号/档案说明：[个人档案、BMI 与账号管理验收](docs/account-health-profiles.md)、[SQLite 数据字典](docs/data-dictionary.md)。步骤 01–11 口径与实装历史文档：[模块与技术实现介绍](docs/modules-and-technologies.md)、[架构边界](docs/architecture.md)、[本地账号注册、登录与账户设置](docs/authentication.md)、[受测者与模拟设备目录](docs/subject-device-directory.md)、[配置、模拟数据源与合成回放](docs/synthetic-acquisition.md)、[信号处理参考算法与验收](docs/signal-processing.md)、[步骤07–11工作流与验收修复](docs/monitoring-workflow.md)、[待硬件确认事项](docs/requests-to-hardware.md)、[需求追踪](docs/requirements-traceability.md)、[存储层验收记录](docs/storage.md)。

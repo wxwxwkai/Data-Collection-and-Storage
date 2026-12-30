@@ -9,4 +9,5 @@ private slots:
     void initTestCase();
     void serviceValidatesPersistsAndReopensDirectory();
     void directoryPageManagesRegisteredHardware();
+    void personalProfilePersistsAndBmiThresholds();
 };

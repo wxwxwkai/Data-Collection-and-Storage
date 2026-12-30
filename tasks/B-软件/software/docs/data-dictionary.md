@@ -1,13 +1,19 @@
-# 数据字典（SQLite 模式 v4）
+# 数据字典（当前 SQLite 模式 v6；含 v4 历史基线）
 
 | 项目 | 内容 |
 |---|---|
-| 文档编号 / 版本 | SW-DATA-001 / v1.5（v4：步骤 01–04 模式 + 本机账号/资料 + 目录更新；步骤 05–11 的实际写入口径；无新模式变更） |
-| 日期 | 2026-12-28（首版 2026-12-24；v1.4 为 2026-12-25） |
+| 文档编号 / 版本 | SW-DATA-001 / v2.0（当前模式 v6：账号与个人档案关联、身高体重/BMI 字段；含 v4 历史基线） |
+| 日期 | 2026-12-30（首版 2026-12-24；v1.4 为 2026-12-25；v1.5 为 2026-12-28） |
 | 依据 | B-SW-v1.0、[架构设计](architecture.md)、[步骤07–11工作流与验收修复](monitoring-workflow.md)、[配置、模拟数据源与合成回放](synthetic-acquisition.md)、[本地账号注册、登录与账户设置](authentication.md)、[受测者与设备目录](subject-device-directory.md)、[存储层实现说明](storage.md)、课程任务书 |
-| 状态 | **模式版本 4：`0001_initial_schema.sql` 的 14 张教学表 + `0002_local_accounts.sql` 与 `0003_account_profile.sql` 的 `app_users`（共 15 张、17 个显式索引、4 个内嵌迁移）；步骤 05–11 复用既有配置、监测、告警、确认、导出表，不增表/索引/迁移。2026-12-28 修复只改服务/界面，不改 DDL；Release 既有六套 CTest 回归 6/6，A 原回放/验收文件只读复核通过，未新增测试。SQLite 3.49.1** |
+| 状态 | **当前模式版本 6：18 张 `STRICT` 表、19 个显式索引、6 个内嵌迁移。** 当前 Release 构建通过，七套 CTest 7/7、Qt Test 61 passed；新增个人档案/BMI 与管理员删除普通账号自动测试实际通过。SQLite 3.49.1；详见[个人档案、BMI 与账号管理验收](account-health-profiles.md) |
 
-本文件是实际模式的字段解释，[`db/0001_initial_schema.sql`](../db/0001_initial_schema.sql)、[`db/0002_local_accounts.sql`](../db/0002_local_accounts.sql)、[`db/0003_account_profile.sql`](../db/0003_account_profile.sql) 与 [`db/0004_subject_directory_update.sql`](../db/0004_subject_directory_update.sql) 是可执行依据；若说明与 DDL 有疑义以已测试的 DDL/触发器为准并应修订文档。v1 曾有 14 张表（含 `schema_migrations`），均为 `STRICT`；成员增补登录时追加 v2 的 `app_users`，随后账户设置要求追加 v3 的昵称、可选手机号字段及唯一部分索引，现在共 15 张表。v4 不增表或索引；它只重建 `trg_subjects_update_guard`，使受测者教学假名可修改而仍保留主键、创建时间和禁止删除。后续模式变更必须追加新迁移并同步更新本文件、架构和需求追踪表，不修改已应用脚本或删库掩盖升级。真实校准/串口字段只冻结通用外壳，业务值/算法参数不在此猜造。
+可执行依据为 [`db/0001_initial_schema.sql`](../db/0001_initial_schema.sql) 至 [`db/0006_account_subject_health.sql`](../db/0006_account_subject_health.sql) 六个按序追加迁移；若说明与 DDL 有疑义以已测试的 DDL/触发器为准并应修订文档。后续模式变更必须追加新迁移，不修改已应用脚本或删库掩盖升级。
+
+## 0. 当前 v6 增补（优先于下文 v4 历史基线）
+
+- **v5（`0005_board_measurements.sql`）**：`board_measurements(session_id INTEGER PRIMARY KEY REFERENCES sessions(id), calibration_id INTEGER NOT NULL UNIQUE REFERENCES calibration_records(id), port TEXT NOT NULL, active_ms INTEGER)` 保存实板会话扩展；`board_events(id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES sessions(id), stamp INTEGER NOT NULL, category TEXT NOT NULL, detail TEXT NOT NULL, confirmed_at INTEGER, confirmed_by TEXT)` 保存板卡事件，并有 `idx_board_events_time(stamp,session_id)`；`subject_notes(subject_id INTEGER PRIMARY KEY REFERENCES subjects(id), age INTEGER CHECK(age BETWEEN 1 AND 130), gender TEXT, note TEXT)` 保存教学档案可编辑的个人备注。实际业务服务还校验年龄 `0–130`（0 表示未填）、性别选项及备注长度，数据库 `age` 最小为 1，写入时把未填年龄映射为 `NULL`。
+- **v6（`0006_account_subject_health.sql`）**：`app_users.subject_id INTEGER REFERENCES subjects(id) ON DELETE SET NULL CHECK(subject_id IS NULL OR subject_id > 0)`，以唯一部分索引 `idx_app_users_subject_id ON app_users(subject_id) WHERE subject_id IS NOT NULL` 强制每个普通账号至多关联一份档案；`subjects.account_owned INTEGER NOT NULL DEFAULT 0 CHECK(account_owned IN (0,1))` 区分账号自建档案；`subject_notes.height_cm REAL CHECK(height_cm IS NULL OR (height_cm BETWEEN 80.0 AND 250.0))`、`weight_kg REAL CHECK(weight_kg IS NULL OR (weight_kg BETWEEN 20.0 AND 300.0))` 保存可选健康参考值。服务只接受身高体重同时为空或同时填写，业务校验范围与数据库 CHECK 一致 80–250 cm / 20–300 kg；BMI 是派生展示值，不另存，避免与身高体重不一致。
+- **旧库回填**：升级 v6 时给尚未关联的旧 `role='USER'` 账号各建一份 `account_owned=1` 的活跃受测者档案；优先别名 `用户%06d`，如与历史手工档案冲突则递归选择首个未占用的 `-<n>` 后缀，再回填 `app_users.subject_id`。不错误复用同名历史档案，不改管理员档案。v5→v6 追加前会 `VACUUM INTO` 一致性备份 `before-account-health-v6-*`，失败则事务回滚并保留旧库；v4→v5 的旧备份路径保留。**以下第 1 节起为 v4 当时逐项字段说明，未逐表重写；v2–v6 的新增与当前设计以本节、实际迁移及验收文档为准。**
 
 ## 1. 通用约定
 

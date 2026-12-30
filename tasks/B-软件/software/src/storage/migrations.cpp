@@ -208,7 +208,7 @@ bool verifyMigrationHistory(const QSqlDatabase &database, int *schemaVersion,
     return true;
 }
 
-MigrationReport applyMigrations(QSqlDatabase database, StorageError *error)
+MigrationReport applyMigrations(QSqlDatabase database, StorageError *error, int maximumVersion)
 {
     if (error) {
         *error = StorageError{};
@@ -275,6 +275,9 @@ MigrationReport applyMigrations(QSqlDatabase database, StorageError *error)
     report.finalVersion = report.initialVersion;
 
     for (const MigrationInfo &migration : catalog) {
+        if (maximumVersion >= 0 && migration.version > maximumVersion) {
+            break;
+        }
         if (applied.contains(migration.version)) {
             continue;
         }

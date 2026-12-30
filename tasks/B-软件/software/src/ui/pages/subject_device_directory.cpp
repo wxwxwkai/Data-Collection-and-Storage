@@ -1,5 +1,6 @@
 #include "ui/pages/subject_device_page.h"
 
+#include "services/auth_service.h"
 #include "services/subject_device_service.h"
 #include "ui/theme.h"
 #include "ui/widgets/icon_label.h"
@@ -10,15 +11,20 @@
 #include <QDateTime>
 #include <QDialog>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QSpinBox>
 #include <QFormLayout>
 #include <QFontMetrics>
 #include <QFrame>
+#include <QGridLayout>
+#include <QHash>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QStyle>
 #include <QVBoxLayout>
@@ -177,14 +183,21 @@ void addLoadFailure(QWidget *host, QVBoxLayout *layout, const QString &message)
 
 } // namespace
 
-SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QWidget *parent)
+SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QWidget *parent,
+                                     services::AuthService *auth, qint64 actorAccountId,
+                                     bool memberMode)
     : PreviewPage(QStringLiteral("page_subject_device"), parent)
     , m_service(&service)
+    , m_auth(auth)
+    , m_actorAccountId(actorAccountId)
+    , m_memberMode(memberMode && auth != nullptr && actorAccountId > 0)
 {
     auto *header = new PageHeader(
         QStringLiteral("受测者与设备管理"),
-        QStringLiteral("管理教学假名与本地设备，所有有效变更即时保存到本机数据库"),
-        this, QStringLiteral("本机档案"));
+        m_memberMode
+            ? QStringLiteral("查看当前账号的个人档案与采集设备，信息仅保存在本机数据库")
+            : QStringLiteral("管理教学假名与本地设备，所有有效变更即时保存到本机数据库"),
+        this, m_memberMode ? QStringLiteral("个人中心") : QStringLiteral("本机档案"));
     auto *headerAdd = makeButton(QStringLiteral("新增受测者"), QStringLiteral("primary"),
                                  QStringLiteral("user-plus"), this);
     headerAdd->setObjectName(QStringLiteral("headerAddSubjectButton"));
@@ -193,10 +206,13 @@ SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QW
 
     auto *stats = new QHBoxLayout;
     stats->setContentsMargins(0, 0, 0, 0);
-    stats->setSpacing(16);
+      stats->setSpacing(16);
+    const QString firstTitle = m_memberMode ? QStringLiteral("个人档案") : QStringLiteral("受测者档案");
+    const QString firstValue = m_memberMode ? QStringLiteral("—") : QStringLiteral("0");
+    const QString firstUnit = m_memberMode ? QStringLiteral("BMI") : QStringLiteral("人");
     auto *subjectStat = makeSummaryCard(
         QStringLiteral("users"), QStringLiteral("#346FF4"), QStringLiteral("#EAF2FF"),
-        QStringLiteral("受测者档案"), QStringLiteral("0"), QStringLiteral("人"), this);
+        firstTitle, firstValue, firstUnit, this);
     m_subjectCountValue = metricValueLabel(subjectStat, QStringLiteral("subjectCountValue"));
     stats->addWidget(subjectStat, 1);
     auto *deviceStat = makeSummaryCard(
@@ -392,6 +408,13 @@ SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QW
 
     columns->addWidget(subjects, 1);
     columns->addWidget(devices, 1);
+    if (m_memberMode) {
+        headerAdd->hide();
+        subjects->hide();
+        QWidget *profile = buildMemberProfileCard();
+        columns->insertWidget(0, profile, 1);
+        theme::addShadow(profile, 34, 9, 20);
+    }
     contentLayout()->addLayout(columns, 1);
 
     theme::addShadow(subjects, 34, 9, 20);
@@ -435,6 +458,292 @@ SubjectDevicePage::SubjectDevicePage(services::SubjectDeviceService &service, QW
     updateSubjectCounter();
     cancelDeviceEdit();
     refreshDirectory();
+}
+
+QWidget *SubjectDevicePage::buildMemberProfileCard()
+{
+    auto *card = makeCard(QStringLiteral("card"), this);
+    card->setObjectName(QStringLiteral("memberProfileCard"));
+    auto *layout = new QVBoxLayout(card);
+    layout->setContentsMargins(24, 20, 24, 18);
+    layout->setSpacing(10);
+
+    auto *heading = new QHBoxLayout;
+    heading->addWidget(makeLabel(QStringLiteral("我的个人档案"), QStringLiteral("cardTitle"), card));
+    heading->addWidget(makePill(QStringLiteral("普通用户"), QStringLiteral("blue"), card));
+    heading->addStretch(1);
+    layout->addLayout(heading);
+    layout->addWidget(makeLabel(
+        QStringLiteral("一个账号只对应一份受测者档案。资料保存在本机，仅用于教学观察。"),
+        QStringLiteral("muted"), card));
+
+    auto *accountCard = makeCard(QStringLiteral("softBlueCard"), card);
+    auto *accountLayout = new QHBoxLayout(accountCard);
+    accountLayout->setContentsMargins(14, 12, 14, 12);
+    accountLayout->setSpacing(10);
+    accountLayout->addWidget(new IconLabel(QStringLiteral("users"), QColor(QStringLiteral("#346FF4")),
+                                           22, accountCard));
+    auto *accountText = new QVBoxLayout;
+    accountText->setSpacing(2);
+    m_memberAccount = makeLabel(QString(), QStringLiteral("bodyDark"), accountCard);
+    m_memberAccount->setObjectName(QStringLiteral("memberAccountDisplay"));
+    m_memberAccount->setTextFormat(Qt::PlainText);
+    m_memberAccount->setWordWrap(true);
+    m_memberProfileAlias = makeLabel(QString(), QStringLiteral("directoryMeta"), accountCard);
+    m_memberProfileAlias->setObjectName(QStringLiteral("memberProfileAlias"));
+    m_memberProfileAlias->setTextFormat(Qt::PlainText);
+    accountText->addWidget(m_memberAccount);
+    accountText->addWidget(m_memberProfileAlias);
+    accountLayout->addLayout(accountText, 1);
+    layout->addWidget(accountCard);
+
+    auto *form = new QGridLayout;
+    form->setHorizontalSpacing(12);
+    form->setVerticalSpacing(5);
+    form->setColumnStretch(0, 1);
+    form->setColumnStretch(1, 1);
+    m_memberAge = new QSpinBox(card);
+    m_memberAge->setObjectName(QStringLiteral("memberAgeSpin"));
+    m_memberAge->setRange(0, 130);
+    m_memberAge->setSpecialValueText(QStringLiteral("未填写"));
+    m_memberAge->setProperty("workspaceField", true);
+    m_memberAge->setMinimumHeight(40);
+    m_memberGender = new QComboBox(card);
+    m_memberGender->setObjectName(QStringLiteral("memberGenderCombo"));
+    m_memberGender->addItems({QStringLiteral("未填写"), QStringLiteral("男"), QStringLiteral("女"),
+                              QStringLiteral("其他")});
+    m_memberGender->setProperty("workspaceField", true);
+    m_memberGender->setMinimumHeight(40);
+    m_memberHeight = new QDoubleSpinBox(card);
+    m_memberHeight->setObjectName(QStringLiteral("memberHeightInput"));
+    m_memberHeight->setRange(0.0, 250.0);
+    m_memberHeight->setDecimals(1);
+    m_memberHeight->setSingleStep(0.5);
+    m_memberHeight->setSpecialValueText(QStringLiteral("未填写"));
+    m_memberHeight->setSuffix(QStringLiteral(" cm"));
+    m_memberHeight->setProperty("workspaceField", true);
+    m_memberHeight->setMinimumHeight(40);
+    m_memberWeight = new QDoubleSpinBox(card);
+    m_memberWeight->setObjectName(QStringLiteral("memberWeightInput"));
+    m_memberWeight->setRange(0.0, 300.0);
+    m_memberWeight->setDecimals(1);
+    m_memberWeight->setSingleStep(0.5);
+    m_memberWeight->setSpecialValueText(QStringLiteral("未填写"));
+    m_memberWeight->setSuffix(QStringLiteral(" kg"));
+    m_memberWeight->setProperty("workspaceField", true);
+    m_memberWeight->setMinimumHeight(40);
+
+    form->addWidget(makeLabel(QStringLiteral("年龄"), QStringLiteral("directoryFieldLabel"), card), 0, 0);
+    form->addWidget(makeLabel(QStringLiteral("性别"), QStringLiteral("directoryFieldLabel"), card), 0, 1);
+    form->addWidget(m_memberAge, 1, 0);
+    form->addWidget(m_memberGender, 1, 1);
+    form->addWidget(makeLabel(QStringLiteral("身高"), QStringLiteral("directoryFieldLabel"), card), 2, 0);
+    form->addWidget(makeLabel(QStringLiteral("体重"), QStringLiteral("directoryFieldLabel"), card), 2, 1);
+    form->addWidget(m_memberHeight, 3, 0);
+    form->addWidget(m_memberWeight, 3, 1);
+    form->addWidget(makeLabel(QStringLiteral("个人备注"), QStringLiteral("directoryFieldLabel"), card), 4, 0, 1, 2);
+    m_memberNote = new QLineEdit(card);
+    m_memberNote->setObjectName(QStringLiteral("memberNoteInput"));
+    m_memberNote->setPlaceholderText(QStringLiteral("选填，最多 240 个字符"));
+    m_memberNote->setMaxLength(240);
+    m_memberNote->setProperty("workspaceField", true);
+    m_memberNote->setMinimumHeight(40);
+    form->addWidget(m_memberNote, 5, 0, 1, 2);
+    layout->addLayout(form);
+
+    auto *bmiCard = makeCard(QStringLiteral("softMintCard"), card);
+    bmiCard->setObjectName(QStringLiteral("memberBmiCard"));
+    auto *bmiLayout = new QHBoxLayout(bmiCard);
+    bmiLayout->setContentsMargins(16, 12, 16, 12);
+    bmiLayout->setSpacing(12);
+    auto *bmiText = new QVBoxLayout;
+    bmiText->setSpacing(2);
+    bmiText->addWidget(makeLabel(QStringLiteral("BMI 身体质量指数"), QStringLiteral("directoryFieldLabel"),
+                                 bmiCard));
+    m_memberBmiHint = makeLabel(
+        QStringLiteral("填写身高和体重后自动计算；仅作教学参考，不作医学诊断。"),
+        QStringLiteral("muted"), bmiCard);
+    m_memberBmiHint->setObjectName(QStringLiteral("memberBmiHint"));
+    m_memberBmiHint->setWordWrap(true);
+    m_memberBmiHint->setTextFormat(Qt::PlainText);
+    bmiText->addWidget(m_memberBmiHint);
+    bmiLayout->addLayout(bmiText, 1);
+    auto *bmiResult = new QVBoxLayout;
+    bmiResult->setSpacing(2);
+    m_memberBmiValue = makeLabel(QStringLiteral("—"), QStringLiteral("profileBmiValue"), bmiCard);
+    m_memberBmiValue->setObjectName(QStringLiteral("memberBmiValue"));
+    m_memberBmiValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    bmiResult->addWidget(m_memberBmiValue);
+    m_memberBmiCategory = makePill(QStringLiteral("待计算"), QStringLiteral("neutral"), bmiCard);
+    m_memberBmiCategory->setObjectName(QStringLiteral("memberBmiCategory"));
+    bmiResult->addWidget(m_memberBmiCategory, 0, Qt::AlignRight);
+    bmiLayout->addLayout(bmiResult);
+    layout->addWidget(bmiCard);
+
+    m_memberMessage = makeLabel(QString(), QStringLiteral("directoryMessage"), card);
+    m_memberMessage->setObjectName(QStringLiteral("memberProfileMessage"));
+    m_memberMessage->setMinimumHeight(22);
+    m_memberMessage->setWordWrap(true);
+    m_memberMessage->setTextFormat(Qt::PlainText);
+    layout->addWidget(m_memberMessage);
+    m_memberSave = makeButton(QStringLiteral("保存个人信息"), QStringLiteral("primary"),
+                              QStringLiteral("check"), card);
+    m_memberSave->setObjectName(QStringLiteral("memberProfileSaveButton"));
+    m_memberSave->setMinimumHeight(42);
+    layout->addWidget(m_memberSave);
+    layout->addStretch(1);
+
+    connect(m_memberHeight, &QDoubleSpinBox::valueChanged, this,
+            [this](double) { updateMemberBmi(); });
+    connect(m_memberWeight, &QDoubleSpinBox::valueChanged, this,
+            [this](double) { updateMemberBmi(); });
+    connect(m_memberSave, &QPushButton::clicked, this, [this] { saveMemberProfile(); });
+    return card;
+}
+
+void SubjectDevicePage::reloadMemberProfile()
+{
+    if (!m_memberMode || !m_service || !m_auth) {
+        return;
+    }
+    const auto account = m_auth->accountProfile(m_actorAccountId);
+    if (!account || account->subjectId <= 0) {
+        m_memberSubjectId = -1;
+        if (m_memberAccount) {
+            m_memberAccount->setText(QStringLiteral("未能读取当前账号"));
+        }
+        if (m_memberSave) {
+            m_memberSave->setEnabled(false);
+        }
+        if (m_memberMessage) {
+            m_memberMessage->setText(QStringLiteral("账号未关联个人受测者档案，请联系管理员检查数据。"));
+            setLabelState(m_memberMessage, QStringLiteral("error"));
+        }
+        return;
+    }
+    const auto profile = m_service->profile(account->subjectId);
+    if (!profile) {
+        if (m_memberMessage) {
+            m_memberMessage->setText(QStringLiteral("读取个人档案失败，请稍后重试。"));
+            setLabelState(m_memberMessage, QStringLiteral("error"));
+        }
+        return;
+    }
+    m_memberSubjectId = account->subjectId;
+    m_memberSave->setEnabled(true);
+    m_memberAccount->setText(QStringLiteral("登录 ID：%1   ·   昵称：%2")
+                                 .arg(account->loginId, account->nickname));
+    m_memberProfileAlias->setText(QStringLiteral("关联受测者档案：#%1 · %2")
+                                      .arg(account->subjectId).arg(account->loginId));
+    m_memberAge->setValue(profile->age);
+    const int genderIndex = m_memberGender->findText(profile->gender);
+    m_memberGender->setCurrentIndex(genderIndex >= 0 ? genderIndex : 0);
+    m_memberNote->setText(profile->note);
+    {
+        const QSignalBlocker heightBlocker(m_memberHeight);
+        const QSignalBlocker weightBlocker(m_memberWeight);
+        m_memberHeight->setValue(profile->heightCm);
+        m_memberWeight->setValue(profile->weightKg);
+    }
+    updateMemberBmi();
+}
+
+void SubjectDevicePage::updateMemberBmi()
+{
+    if (!m_memberHeight || !m_memberWeight || !m_memberBmiValue || !m_memberBmiCategory) {
+        return;
+    }
+    const double height = m_memberHeight->value();
+    const double weight = m_memberWeight->value();
+    if (height == 0.0 && weight == 0.0) {
+        m_memberBmiValue->setText(QStringLiteral("—"));
+        m_memberBmiCategory->setText(QStringLiteral("待计算"));
+        m_memberBmiCategory->setProperty("tone", QStringLiteral("neutral"));
+        m_memberBmiHint->setText(
+            QStringLiteral("填写身高和体重后自动计算；仅作教学参考，不作医学诊断。"));
+        if (m_subjectCountValue) {
+            m_subjectCountValue->setText(QStringLiteral("—"));
+        }
+    } else if (height == 0.0 || weight == 0.0) {
+        m_memberBmiValue->setText(QStringLiteral("—"));
+        m_memberBmiCategory->setText(QStringLiteral("待完善"));
+        m_memberBmiCategory->setProperty("tone", QStringLiteral("warm"));
+        m_memberBmiHint->setText(QStringLiteral("请同时填写身高和体重，才能计算 BMI。"));
+        if (m_subjectCountValue) {
+            m_subjectCountValue->setText(QStringLiteral("—"));
+        }
+    } else if (height < 80.0 || height > 250.0 || weight < 20.0 || weight > 300.0) {
+        m_memberBmiValue->setText(QStringLiteral("—"));
+        m_memberBmiCategory->setText(QStringLiteral("范围有误"));
+        m_memberBmiCategory->setProperty("tone", QStringLiteral("coral"));
+        m_memberBmiHint->setText(QStringLiteral("身高需在 80–250 cm，体重需在 20–300 kg 之内。"));
+        if (m_subjectCountValue) {
+            m_subjectCountValue->setText(QStringLiteral("—"));
+        }
+    } else {
+        const services::BmiAssessment result = services::assessAdultBmi(height, weight);
+        m_memberBmiValue->setText(QString::number(result.bmi, 'f', 1));
+        m_memberBmiCategory->setText(result.label);
+        const QString tone = result.category == services::BmiCategory::Normal
+            ? QStringLiteral("mint")
+            : (result.category == services::BmiCategory::Obese
+                   ? QStringLiteral("coral")
+                   : (result.category == services::BmiCategory::Overweight
+                          ? QStringLiteral("warm") : QStringLiteral("blue")));
+        m_memberBmiCategory->setProperty("tone", tone);
+        m_memberBmiHint->setText(result.rangeHint);
+        if (m_subjectCountValue) {
+            m_subjectCountValue->setText(QString::number(result.bmi, 'f', 1));
+        }
+    }
+    repolish(m_memberBmiCategory);
+}
+
+void SubjectDevicePage::saveMemberProfile()
+{
+    if (!m_memberMode || !m_service || m_memberSubjectId <= 0) {
+        return;
+    }
+    const double height = m_memberHeight->value();
+    const double weight = m_memberWeight->value();
+    if ((height > 0.0) != (weight > 0.0)) {
+        m_memberMessage->setText(QStringLiteral("请同时填写身高和体重，或两者都留空。"));
+        setLabelState(m_memberMessage, QStringLiteral("error"));
+        return;
+    }
+    if (height > 0.0 && (height < 80.0 || height > 250.0)) {
+        m_memberMessage->setText(QStringLiteral("身高需在 80–250 cm 之间。"));
+        setLabelState(m_memberMessage, QStringLiteral("error"));
+        return;
+    }
+    if (weight > 0.0 && (weight < 20.0 || weight > 300.0)) {
+        m_memberMessage->setText(QStringLiteral("体重需在 20–300 kg 之间。"));
+        setLabelState(m_memberMessage, QStringLiteral("error"));
+        return;
+    }
+    auto current = m_service->profile(m_memberSubjectId);
+    if (!current) {
+        m_memberMessage->setText(QStringLiteral("读取个人档案失败，未保存。"));
+        setLabelState(m_memberMessage, QStringLiteral("error"));
+        return;
+    }
+    current->age = m_memberAge->value();
+    current->gender = m_memberGender->currentIndex() > 0 ? m_memberGender->currentText() : QString();
+    current->heightCm = height;
+    current->weightKg = weight;
+    current->note = m_memberNote->text();
+    if (!m_service->saveProfile(m_memberSubjectId, *current)) {
+        m_memberMessage->setText(QStringLiteral("保存失败，请检查身体数据范围或本地数据库。"));
+        setLabelState(m_memberMessage, QStringLiteral("error"));
+        return;
+    }
+    m_memberMessage->setText(
+        weight > 0.0
+            ? QStringLiteral("个人信息已保存，身高、体重和 BMI 已更新到本机。")
+            : QStringLiteral("个人信息已保存到本机。"));
+    setLabelState(m_memberMessage, QStringLiteral("success"));
+    emit previewRequested(QStringLiteral("个人信息已保存。"));
+    reloadMemberProfile();
 }
 
 void SubjectDevicePage::updateSubjectCounter()
@@ -592,7 +901,11 @@ void SubjectDevicePage::refreshDirectory()
     if (m_storageValue) {
         m_storageValue->setText(QStringLiteral("正常"));
     }
-    reloadSubjectRows();
+    if (m_memberMode) {
+        reloadMemberProfile();
+    } else {
+        reloadSubjectRows();
+    }
     reloadDeviceRows();
 }
 
@@ -605,6 +918,14 @@ void SubjectDevicePage::reloadSubjectRows()
     const QVector<storage::Subject> rows = m_service->subjects(&error);
     QWidget *host = makeDirectoryListHost(m_subjectScroll, QStringLiteral("subjectDirectoryList"));
     auto *layout = qobject_cast<QVBoxLayout *>(host->layout());
+    QHash<qint64, services::AccountProfile> linkedAccounts;
+    if (m_auth) {
+        for (const services::AccountProfile &account : m_auth->userAccounts()) {
+            if (account.subjectId > 0) {
+                linkedAccounts.insert(account.subjectId, account);
+            }
+        }
+    }
     if (!error.isEmpty()) {
         if (m_storageValue) {
             m_storageValue->setText(QStringLiteral("需检查"));
@@ -628,6 +949,9 @@ void SubjectDevicePage::reloadSubjectRows()
                 host));
         } else {
             for (const storage::Subject &subject : rows) {
+                const auto ownerIt = linkedAccounts.constFind(subject.id);
+                const bool linked = ownerIt != linkedAccounts.constEnd();
+                const QString shownName = linked ? ownerIt->nickname : subject.alias;
                 auto *row = new QFrame(host);
                 row->setObjectName(QStringLiteral("directoryRow"));
                 row->setAttribute(Qt::WA_StyledBackground, true);
@@ -644,29 +968,42 @@ void SubjectDevicePage::reloadSubjectRows()
                 text->setContentsMargins(0, 0, 0, 0);
                 text->setSpacing(1);
                 QLabel *name = elidedNameLabel(
-                    subject.alias, QStringLiteral("subjectAlias_%1").arg(subject.id), row);
-                name->setToolTip(QStringLiteral("%1\n创建：%2\n更新：%3")
-                    .arg(subject.alias, tooltipTimestamp(subject.createdAtUtcMs),
-                         tooltipTimestamp(subject.updatedAtUtcMs)));
+                    shownName, QStringLiteral("subjectAlias_%1").arg(subject.id), row);
+                name->setToolTip(linked
+                    ? QStringLiteral("%1\n普通用户：%2\n登录 ID：%3\n关联档案：#%4\n创建：%5\n更新：%6")
+                          .arg(shownName, ownerIt->nickname, ownerIt->loginId).arg(subject.id)
+                          .arg(tooltipTimestamp(subject.createdAtUtcMs),
+                               tooltipTimestamp(subject.updatedAtUtcMs))
+                    : QStringLiteral("%1\n创建：%2\n更新：%3")
+                          .arg(subject.alias, tooltipTimestamp(subject.createdAtUtcMs),
+                               tooltipTimestamp(subject.updatedAtUtcMs)));
                 text->addWidget(name);
-                auto *meta = makeLabel(
-                    QStringLiteral("受测者 #%1 · %2").arg(subject.id).arg(
-                        displayZoneTimestamp(subject.updatedAtUtcMs)),
-                    QStringLiteral("directoryMeta"), row);
+                QString metaText;
+                if (linked) {
+                    metaText = QStringLiteral("普通用户 · %1 · 档案 #%2")
+                                   .arg(ownerIt->loginId).arg(subject.id);
+                } else if (subject.accountOwned) {
+                    metaText = QStringLiteral("账号已删除 · 档案 #%1 已停用保留").arg(subject.id);
+                } else {
+                    metaText = QStringLiteral("受测者 #%1 · %2").arg(subject.id).arg(
+                        displayZoneTimestamp(subject.updatedAtUtcMs));
+                }
+                auto *meta = makeLabel(metaText, QStringLiteral("directoryMeta"), row);
                 meta->setObjectName(QStringLiteral("subjectMeta_%1").arg(subject.id));
                 text->addWidget(meta);
                 rowLayout->addLayout(text, 1);
-                rowLayout->addWidget(makePill(
-                    subject.isActive ? QStringLiteral("使用中") : QStringLiteral("已停用"),
-                    subject.isActive ? QStringLiteral("mint") : QStringLiteral("neutral"), row),
-                    0, Qt::AlignVCenter);
-                auto *edit = makeCompactButton(
-                    QStringLiteral("编辑"), QStringLiteral("softBlue"),
-                    QStringLiteral("subjectEditButton_%1").arg(subject.id), row);
-                auto *toggle = makeCompactButton(
-                    subject.isActive ? QStringLiteral("停用") : QStringLiteral("启用"),
-                    subject.isActive ? QStringLiteral("warm") : QStringLiteral("softMint"),
-                    QStringLiteral("subjectToggleButton_%1").arg(subject.id), row);
+                if (linked) {
+                    rowLayout->addWidget(makePill(QStringLiteral("普通用户"), QStringLiteral("blue"), row),
+                                         0, Qt::AlignVCenter);
+                } else if (subject.accountOwned) {
+                    rowLayout->addWidget(makePill(QStringLiteral("账号已删除"), QStringLiteral("neutral"), row),
+                                         0, Qt::AlignVCenter);
+                } else {
+                    rowLayout->addWidget(makePill(
+                        subject.isActive ? QStringLiteral("使用中") : QStringLiteral("已停用"),
+                        subject.isActive ? QStringLiteral("mint") : QStringLiteral("neutral"), row),
+                        0, Qt::AlignVCenter);
+                }
                 auto *profile=makeCompactButton("档案","softBlue","subjectProfile_"+QString::number(subject.id),row);
                 rowLayout->addWidget(profile,0,Qt::AlignVCenter);
                 connect(profile,&QPushButton::clicked,this,[this,subject]{
@@ -706,31 +1043,78 @@ void SubjectDevicePage::reloadSubjectRows()
                     if(m_service->saveProfile(subject.id,*value))setSubjectMessage("档案已保存","success");
                     else setSubjectMessage("保存档案失败","error");
                 });
-                rowLayout->addWidget(edit, 0, Qt::AlignVCenter);
-                rowLayout->addWidget(toggle, 0, Qt::AlignVCenter);
+                if (linked) {
+                    auto *removeAccount = makeCompactButton(
+                        QStringLiteral("删除账号"), QStringLiteral("warm"),
+                        QStringLiteral("userAccountDelete_%1").arg(ownerIt->accountId), row);
+                    removeAccount->setFixedWidth(84);
+                    rowLayout->addWidget(removeAccount, 0, Qt::AlignVCenter);
+                    const qint64 accountId = ownerIt->accountId;
+                    const QString nickname = ownerIt->nickname;
+                    const QString loginId = ownerIt->loginId;
+                    connect(removeAccount, &QPushButton::clicked, this,
+                            [this, accountId, nickname, loginId] {
+                        const auto answer = QMessageBox::question(
+                            this, QStringLiteral("删除普通用户账号"),
+                            QStringLiteral("确定删除普通用户“%1”（登录 ID：%2）吗？\n\n"
+                                           "删除后该账号不能再登录；其个人受测者档案会停用并保留历史记录。")
+                                .arg(nickname, loginId),
+                            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+                        if (answer != QMessageBox::Yes) {
+                            return;
+                        }
+                        const services::AuthResult result =
+                            m_auth->deleteUserAccount(m_actorAccountId, accountId);
+                        if (!result.succeeded()) {
+                            QString message = QStringLiteral("删除账号失败，请稍后重试。");
+                            if (result.status == services::AuthStatus::AccountNotFound) {
+                                message = QStringLiteral("该账号已不存在，列表已刷新。");
+                            } else if (result.status == services::AuthStatus::AdministratorProtected) {
+                                message = QStringLiteral("为保护系统，不能删除管理员账号。");
+                            }
+                            setSubjectMessage(message, QStringLiteral("error"));
+                            emit previewRequested(message);
+                            refreshDirectory();
+                            return;
+                        }
+                        const QString message = QStringLiteral("已删除普通用户账号；个人档案已停用并保留。");
+                        setSubjectMessage(message, QStringLiteral("success"));
+                        emit previewRequested(message);
+                        refreshDirectory();
+                    });
+                } else if (!subject.accountOwned) {
+                    auto *edit = makeCompactButton(
+                        QStringLiteral("编辑"), QStringLiteral("softBlue"),
+                        QStringLiteral("subjectEditButton_%1").arg(subject.id), row);
+                    auto *toggle = makeCompactButton(
+                        subject.isActive ? QStringLiteral("停用") : QStringLiteral("启用"),
+                        subject.isActive ? QStringLiteral("warm") : QStringLiteral("softMint"),
+                        QStringLiteral("subjectToggleButton_%1").arg(subject.id), row);
+                    rowLayout->addWidget(edit, 0, Qt::AlignVCenter);
+                    rowLayout->addWidget(toggle, 0, Qt::AlignVCenter);
+                    const qint64 subjectId = subject.id;
+                    const QString alias = subject.alias;
+                    const bool isActive = subject.isActive;
+                    connect(edit, &QPushButton::clicked, this, [this, subjectId, alias] {
+                        beginSubjectEdit(subjectId, alias);
+                    });
+                    connect(toggle, &QPushButton::clicked, this, [this, subjectId, isActive] {
+                        const services::DirectoryResult result = m_service->setSubjectActive(
+                            subjectId, !isActive, QDateTime::currentMSecsSinceEpoch());
+                        if (!result) {
+                            setSubjectMessage(result.message, QStringLiteral("error"));
+                            emit previewRequested(result.message);
+                            return;
+                        }
+                        const QString message = isActive
+                            ? QStringLiteral("受测者已停用，历史资料仍保留在本机。")
+                            : QStringLiteral("受测者已重新启用并保存到本机。");
+                        setSubjectMessage(message, QStringLiteral("success"));
+                        refreshDirectory();
+                        emit previewRequested(message);
+                    });
+                }
                 layout->addWidget(row);
-
-                const qint64 subjectId = subject.id;
-                const QString alias = subject.alias;
-                const bool isActive = subject.isActive;
-                connect(edit, &QPushButton::clicked, this, [this, subjectId, alias] {
-                    beginSubjectEdit(subjectId, alias);
-                });
-                connect(toggle, &QPushButton::clicked, this, [this, subjectId, isActive] {
-                    const services::DirectoryResult result = m_service->setSubjectActive(
-                        subjectId, !isActive, QDateTime::currentMSecsSinceEpoch());
-                    if (!result) {
-                        setSubjectMessage(result.message, QStringLiteral("error"));
-                        emit previewRequested(result.message);
-                        return;
-                    }
-                    const QString message = isActive
-                        ? QStringLiteral("受测者已停用，历史资料仍保留在本机。")
-                        : QStringLiteral("受测者已重新启用并保存到本机。");
-                    setSubjectMessage(message, QStringLiteral("success"));
-                    refreshDirectory();
-                    emit previewRequested(message);
-                });
             }
             layout->addStretch(1);
         }

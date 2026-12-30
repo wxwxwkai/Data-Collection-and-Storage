@@ -79,7 +79,8 @@ void ApplicationController::handleAuthenticated(services::AccountRole role,
     m_activeLoginId = profile->loginId;
     m_activeNickname = profile->nickname;
 
-    auto *mainWindow = new MainWindow(m_directory, m_acquisition, m_monitoring, m_alerts, m_history, m_reports);
+    auto *mainWindow = new MainWindow(m_directory, m_acquisition, m_monitoring, m_alerts,
+                                      m_history, m_reports, &m_auth, role, accountId);
     mainWindow->setAttribute(Qt::WA_DeleteOnClose, true);
     mainWindow->setAccountBadge(m_activeNickname, roleLabel(m_activeRole));
     m_mainWindow = mainWindow;

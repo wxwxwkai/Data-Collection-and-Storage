@@ -261,7 +261,7 @@ void DirectoryTest::serviceValidatesPersistsAndReopensDirectory()
     database = Database::open(locations, &error);
     QVERIFY2(database != nullptr, qPrintable(describe(error)));
     QVERIFY(!error.isError());
-    QCOMPARE(database->schemaVersion(&error), 5);
+    QCOMPARE(database->schemaVersion(&error), 6);
     service = std::make_unique<SubjectDeviceService>(*database);
     subjects = service->subjects();
     devices = service->devices();
@@ -485,6 +485,96 @@ void DirectoryTest::directoryPageManagesRegisteredHardware()
     QVERIFY(!service.devices().first().isActive);
     reopened.close();
     QTest::qWait(20);
+}
+
+void DirectoryTest::personalProfilePersistsAndBmiThresholds()
+{
+    using pulselab::services::BmiCategory;
+
+    // 中国成人筛查参考的分界值：每档下界与相邻档上界都要判对。
+    const QVector<QPair<double, BmiCategory>> reference = {
+        {18.49, BmiCategory::Underweight}, {18.5, BmiCategory::Normal},
+        {23.99, BmiCategory::Normal},       {24.0, BmiCategory::Overweight},
+        {27.99, BmiCategory::Overweight},   {28.0, BmiCategory::Obese}
+    };
+    for (const auto &sample : reference) {
+        // 身高 100 cm 时，BMI 数值恰好等于体重公斤数。
+        const auto result = pulselab::services::assessAdultBmi(100.0, sample.first);
+        QCOMPARE(result.category, sample.second);
+        QVERIFY(result.available());
+        QVERIFY(!result.label.isEmpty());
+        QVERIFY(qAbs(result.bmi - sample.first) < 1e-9);
+    }
+    QCOMPARE(pulselab::services::assessAdultBmi(170.0, 65.0).label, QStringLiteral("正常"));
+    QCOMPARE(pulselab::services::assessAdultBmi(165.0, 55.0).category, BmiCategory::Normal);
+    QVERIFY(!pulselab::services::assessAdultBmi(0.0, 60.0).available());
+    QVERIFY(!pulselab::services::assessAdultBmi(170.0, 0.0).available());
+    QVERIFY(!pulselab::services::assessAdultBmi(-170.0, 60.0).available());
+
+    DirectoryTempDir temp;
+    QVERIFY(temp.isValid());
+    StorageError error;
+    const auto database = Database::open(
+        StorageLocations::fromRoot(temp.filePath(QStringLiteral("health-root"))), &error);
+    QVERIFY2(database != nullptr, qPrintable(describe(error)));
+    SubjectDeviceService service(*database);
+    QVERIFY(service.createSubject(QStringLiteral("健康档案验证"), 1000).succeeded());
+    const qint64 subjectId = service.subjects().first().id;
+    auto profile = service.profile(subjectId);
+    QVERIFY(profile.has_value());
+    QCOMPARE(profile->heightCm, 0.0);
+    QCOMPARE(profile->weightKg, 0.0);
+
+    // 身高和体重必须同时为空或同时有效；越界值不能落到数据库。
+    profile->heightCm = 168.0;
+    profile->weightKg = 60.0;
+    profile->age = 20;
+    profile->gender = QStringLiteral("女");
+    profile->note = QStringLiteral("仅用于课设展示");
+    QVERIFY(!service.saveProfile(999999, *profile));
+    auto invalid = *profile;
+    invalid.weightKg = 0.0;
+    QVERIFY(!service.saveProfile(subjectId, invalid));
+    invalid = *profile;
+    invalid.heightCm = 79.9;
+    QVERIFY(!service.saveProfile(subjectId, invalid));
+    invalid.heightCm = 250.1;
+    QVERIFY(!service.saveProfile(subjectId, invalid));
+    invalid = *profile;
+    invalid.weightKg = 19.9;
+    QVERIFY(!service.saveProfile(subjectId, invalid));
+    invalid.weightKg = 300.1;
+    QVERIFY(!service.saveProfile(subjectId, invalid));
+    invalid = *profile;
+    invalid.age = 131;
+    QVERIFY(!service.saveProfile(subjectId, invalid));
+    QVERIFY(service.profile(subjectId)->heightCm == 0.0);
+
+    QVERIFY(service.saveProfile(subjectId, *profile));
+    auto stored = service.profile(subjectId);
+    QVERIFY(stored.has_value());
+    QCOMPARE(stored->heightCm, 168.0);
+    QCOMPARE(stored->weightKg, 60.0);
+    QCOMPARE(stored->age, 20);
+    QCOMPARE(stored->gender, QStringLiteral("女"));
+    QCOMPARE(stored->note, QStringLiteral("仅用于课设展示"));
+    QCOMPARE(pulselab::services::assessAdultBmi(stored->heightCm, stored->weightKg).category,
+             BmiCategory::Normal);
+
+    // 再次保存沿用同一备注行；清空两项时应恢复为未填写而不是 0.0 的矛盾状态。
+    stored->weightKg = 62.5;
+    stored->note = QStringLiteral("复查");
+    QVERIFY(service.saveProfile(subjectId, *stored));
+    stored = service.profile(subjectId);
+    QCOMPARE(stored->weightKg, 62.5);
+    QCOMPARE(stored->note, QStringLiteral("复查"));
+    stored->heightCm = 0.0;
+    stored->weightKg = 0.0;
+    QVERIFY(service.saveProfile(subjectId, *stored));
+    stored = service.profile(subjectId);
+    QCOMPARE(stored->heightCm, 0.0);
+    QCOMPARE(stored->weightKg, 0.0);
+    QVERIFY(!pulselab::services::assessAdultBmi(stored->heightCm, stored->weightKg).available());
 }
 
 int main(int argc, char *argv[])

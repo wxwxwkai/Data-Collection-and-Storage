@@ -170,6 +170,21 @@ AuthResult AuthService::registerAccount(const QString &loginId, const QString &p
         }
         return storageFailure();
     }
+    if (role == AccountRole::User) {
+        const qint64 subjectId = createOwnedSubject(accountId, account.createdAtUtcMs);
+        if (subjectId < 1) {
+            rollback();
+            return storageFailure();
+        }
+        QSqlQuery link(m_database.connection());
+        if (!link.prepare(QStringLiteral(
+                "UPDATE app_users SET subject_id = ? WHERE id = ? AND role = 'USER'"))
+            || (link.addBindValue(subjectId), link.addBindValue(accountId), !link.exec())
+            || link.numRowsAffected() != 1) {
+            rollback();
+            return storageFailure();
+        }
+    }
     if (!m_database.commit(&error)) {
         rollback();
         return storageFailure();
@@ -181,6 +196,32 @@ AuthResult AuthService::registerAccount(const QString &loginId, const QString &p
     result.loginId = account.loginId;
     result.role = role;
     return result;
+}
+
+qint64 AuthService::createOwnedSubject(qint64 accountId, qint64 createdAtUtcMs)
+{
+    for (int suffix = 0; suffix < 100; ++suffix) {
+        QString alias = QStringLiteral("用户%1").arg(accountId, 6, 10, QLatin1Char('0'));
+        if (suffix > 0) {
+            alias += QStringLiteral("-%1").arg(suffix);
+        }
+        QSqlQuery query(m_database.connection());
+        if (!query.prepare(QStringLiteral(
+                "INSERT INTO subjects(alias, is_active, created_at_utc_ms, updated_at_utc_ms, account_owned) "
+                "VALUES(?, 1, ?, ?, 1) ON CONFLICT(alias) DO NOTHING"))) {
+            return -1;
+        }
+        query.addBindValue(alias);
+        query.addBindValue(createdAtUtcMs);
+        query.addBindValue(createdAtUtcMs);
+        if (!query.exec()) {
+            return -1;
+        }
+        if (query.numRowsAffected() == 1) {
+            return query.lastInsertId().toLongLong();
+        }
+    }
+    return -1;
 }
 
 AuthResult AuthService::authenticate(const QString &loginId,
@@ -250,7 +291,82 @@ AccountProfile AuthService::profileFromRecord(const storage::AccountRecord &acco
                                                            : AccountRole::User;
     profile.nickname = account.nickname;
     profile.phoneNumber = account.phoneNumber;
+    profile.subjectId = account.subjectId.value_or(-1);
     return profile;
+}
+
+QVector<AccountProfile> AuthService::userAccounts() const
+{
+    QVector<AccountProfile> result;
+    QSqlQuery query(m_database.connection());
+    if (!query.exec(QStringLiteral("SELECT id FROM app_users WHERE role = 'USER' AND is_active = 1 ORDER BY id"))) {
+        return result;
+    }
+    while (query.next()) {
+        storage::StorageError error;
+        const auto account = m_repository.accountById(query.value(0).toLongLong(), &error);
+        if (!error.isError() && account.has_value()) {
+            result.append(profileFromRecord(*account));
+        }
+    }
+    return result;
+}
+
+AuthResult AuthService::deleteUserAccount(qint64 actingAdministratorId, qint64 targetAccountId)
+{
+    storage::StorageError error;
+    if (!m_database.beginImmediate(&error)) {
+        return storageFailure();
+    }
+    const auto rollback = [this] { m_database.rollback(); };
+    const auto actor = m_repository.accountById(actingAdministratorId, &error);
+    if (error.isError() || !actor.has_value() || !actor->isActive
+        || actor->role != QStringLiteral("ADMIN")) {
+        rollback();
+        return failure(AuthStatus::InvalidCredentials);
+    }
+    const auto target = m_repository.accountById(targetAccountId, &error);
+    if (error.isError()) {
+        rollback();
+        return storageFailure();
+    }
+    if (!target.has_value()) {
+        rollback();
+        return failure(AuthStatus::AccountNotFound);
+    }
+    if (target->role != QStringLiteral("USER")) {
+        rollback();
+        return failure(AuthStatus::AdministratorProtected, target->loginId,
+                       AccountRole::Admin);
+    }
+    const qint64 now = qMax(QDateTime::currentMSecsSinceEpoch(), target->updatedAtUtcMs);
+    if (target->subjectId.has_value()) {
+        QSqlQuery archive(m_database.connection());
+        if (!archive.prepare(QStringLiteral(
+                "UPDATE subjects SET is_active = 0, updated_at_utc_ms = ? WHERE id = ?"))
+            || (archive.addBindValue(now), archive.addBindValue(*target->subjectId),
+                !archive.exec())) {
+            rollback();
+            return storageFailure();
+        }
+    }
+    QSqlQuery erase(m_database.connection());
+    if (!erase.prepare(QStringLiteral("DELETE FROM app_users WHERE id = ? AND role = 'USER'"))
+        || (erase.addBindValue(targetAccountId), !erase.exec())
+        || erase.numRowsAffected() != 1) {
+        rollback();
+        return storageFailure();
+    }
+    if (!m_database.commit(&error)) {
+        rollback();
+        return storageFailure();
+    }
+    AuthResult result;
+    result.status = AuthStatus::Ok;
+    result.accountId = targetAccountId;
+    result.loginId = target->loginId;
+    result.role = AccountRole::User;
+    return result;
 }
 
 bool AuthService::passwordMatches(const storage::AccountRecord &account, const QString &password)

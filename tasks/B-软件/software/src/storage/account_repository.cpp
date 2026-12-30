@@ -11,7 +11,7 @@ namespace {
 const QString kAccountColumns = QStringLiteral(
     "id, login_id, role, password_salt, password_hash, kdf_algorithm, kdf_iterations, "
     "is_active, created_at_utc_ms, updated_at_utc_ms, last_login_at_utc_ms, "
-    "nickname, phone_number");
+    "nickname, phone_number, subject_id");
 
 AccountRecord readAccount(const QSqlQuery &query)
 {
@@ -31,6 +31,9 @@ AccountRecord readAccount(const QSqlQuery &query)
     }
     account.nickname = query.value(11).toString();
     account.phoneNumber = query.value(12).toString();
+    if (!query.value(13).isNull()) {
+        account.subjectId = query.value(13).toLongLong();
+    }
     return account;
 }
 

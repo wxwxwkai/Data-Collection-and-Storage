@@ -132,8 +132,28 @@ int main(int argc, char *argv[])
         const auto subjectB = directory.createSubject(QStringLiteral("教学受试者乙"), seedTime - 260000);
         const auto subjectC = directory.createSubject(QStringLiteral("教学受试者丙"), seedTime - 120000);
         const auto subjectsA = directory.subjects();
+        qint64 disabledSubjectId = -1;
+        for (const auto &subject : subjectsA) {
+            if (subject.alias == QStringLiteral("教学受试者丙")) {
+                disabledSubjectId = subject.id;
+            }
+        }
+        const auto previewAccount = registered.succeeded()
+            ? auth.accountProfile(registered.accountId) : std::nullopt;
+        auto personalProfile = previewAccount && previewAccount->subjectId > 0
+            ? directory.profile(previewAccount->subjectId) : std::nullopt;
+        if (personalProfile) {
+            personalProfile->age = 20;
+            personalProfile->gender = QStringLiteral("女");
+            personalProfile->heightCm = 168.0;
+            personalProfile->weightKg = 60.0;
+            personalProfile->note = QStringLiteral("预览账号的个人档案");
+        }
         const bool seeded = subjectA && subjectB && subjectC && directory.registerPulseDevice(seedTime)
-            && subjectsA.size()==3 && directory.setSubjectActive(subjectsA.at(2).id,false,seedTime-50000);
+            && subjectsA.size()==4 && disabledSubjectId > 0
+            && personalProfile && previewAccount->subjectId > 0
+            && directory.saveProfile(previewAccount->subjectId, *personalProfile)
+            && directory.setSubjectActive(disabledSubjectId,false,seedTime-50000);
         if (!seeded) {
             QTextStream(stderr) << "Cannot prepare capture directory.\n";
             QDir(authRoot).removeRecursively();
@@ -322,8 +342,34 @@ int main(int argc, char *argv[])
         if (!savePreview(*dialog, QStringLiteral("09-account-phone.png"))) {
             return 3;
         }
-        dialog->close();
-        settle(80);
+        auto *logoutButton = dialog->findChild<QPushButton *>(
+            QStringLiteral("settingsLogoutButton"));
+        if (!logoutButton) {
+            QTextStream(stderr) << "Cannot leave the preview account.\n";
+            return 25;
+        }
+        logoutButton->click();
+        settle(220);
+        pulselab::ui::LoginWindow *adminLogin = controller.loginWindow();
+        if (!adminLogin) {
+            QTextStream(stderr) << "Cannot return to login for the administrator preview.\n";
+            return 26;
+        }
+        adminLogin->loginIdEdit()->setText(QStringLiteral("preview_admin"));
+        adminLogin->passwordEdit()->setText(previewPassword);
+        adminLogin->userLoginButton()->click();
+        settle(220);
+        window = controller.mainWindow();
+        if (!window) {
+            QTextStream(stderr) << "Cannot open the administrator preview workspace.\n";
+            return 27;
+        }
+        window->resize(1440, 900);
+        window->navigateTo(0);
+        settle(220);
+        if (!savePreview(*window, QStringLiteral("10-admin-subject-devices.png"))) {
+            return 3;
+        }
         window->close();
         settle(80);
     }

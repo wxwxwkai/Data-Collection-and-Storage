@@ -1612,3 +1612,54 @@ QLineEdit[authField="true"][workspaceField="true"]:focus {
     border: 2px solid #5089F7;
     padding: 0 9px;
 }
+
+/* Personal profile for ordinary accounts: same native fields, compact layout. */
+QSpinBox#memberAgeSpin,
+QComboBox#memberGenderCombo,
+QLineEdit#memberNoteInput {
+    background-color: #F7FAFE;
+    color: #152D4E;
+    border: 1px solid #D9E5F4;
+    border-radius: 10px;
+    padding: 0 10px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    selection-background-color: #2E6BFF;
+    selection-color: #FFFFFF;
+}
+
+QSpinBox#memberAgeSpin:hover,
+QComboBox#memberGenderCombo:hover,
+QLineEdit#memberNoteInput:hover {
+    background-color: #FFFFFF;
+    border-color: #BCCFEB;
+}
+
+QSpinBox#memberAgeSpin:focus,
+QComboBox#memberGenderCombo:focus,
+QLineEdit#memberNoteInput:focus {
+    background-color: #FFFFFF;
+    border: 2px solid #5089F7;
+}
+
+QComboBox#memberGenderCombo::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 28px;
+    border: none;
+    background-color: transparent;
+}
+
+QComboBox#memberGenderCombo::down-arrow {
+    image: url(:/icons/chevron-down.svg);
+    width: 12px;
+    height: 12px;
+}
+
+QLabel#memberBmiValue {
+    color: #0C7D8B;
+    font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    font-size: 28px;
+    font-weight: 700;
+}
