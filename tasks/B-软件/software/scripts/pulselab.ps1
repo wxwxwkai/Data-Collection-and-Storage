@@ -29,16 +29,29 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $softwareRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
+$buildDir = Join-Path $softwareRoot "build\windows"
+$cache = Join-Path $buildDir "CMakeCache.txt"
 $defaultQt = Join-Path $softwareRoot ".qt\6.8.3\msvc2022_64"
 $qtDir = $defaultQt
 if (-not [string]::IsNullOrWhiteSpace($env:PULSELAB_QT_DIR)) {
     $qtDir = $env:PULSELAB_QT_DIR
 }
+else {
+    if (Test-Path -LiteralPath $cache -PathType Leaf) {
+        $qtEntry = Select-String -LiteralPath $cache -Pattern '^Qt6_DIR:PATH=(.+)$' | Select-Object -First 1
+        if ($qtEntry) {
+            $prefix = $qtEntry.Matches[0].Groups[1].Value -replace '[/\\]lib[/\\]cmake[/\\]Qt6$', ''
+            if (Test-Path -LiteralPath "$prefix\bin\Qt6Core.dll") { $qtDir = $prefix }
+        }
+    }
+    if (!(Test-Path -LiteralPath "$qtDir\bin\Qt6Core.dll") -and $env:CONDA_PREFIX) {
+        $qtDir = Join-Path $env:CONDA_PREFIX "Library"
+    }
+}
 $qtDir = [System.IO.Path]::GetFullPath($qtDir)
 
 if (-not (Test-Path -LiteralPath (Join-Path $qtDir "bin\Qt6Core.dll") -PathType Leaf)) {
-    Write-Error ("Qt 6.8.3 MSVC x64 was not found at '{0}'. " +
-                 "Set PULSELAB_QT_DIR to a Qt bin's parent folder.") -f $qtDir
+    throw "Qt 6.8+ MSVC x64 was not found at '$qtDir'. Set PULSELAB_QT_DIR to the parent of bin."
 }
 
 function Find-CMake {
@@ -48,6 +61,14 @@ function Find-CMake {
     $command = Get-Command cmake.exe -ErrorAction SilentlyContinue
     if ($null -ne $command) {
         return $command.Source
+    }
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path -LiteralPath $vswhere) {
+        $installs = & $vswhere -all -prerelease -products '*' -version '[18,19)' -property installationPath
+        foreach ($install in $installs) {
+            $candidate = Join-Path $install "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+            if (Test-Path -LiteralPath $candidate) { return $candidate }
+        }
     }
     foreach ($year in @("18", "2022")) {
         foreach ($edition in @("Community", "Professional", "Enterprise", "BuildTools")) {
@@ -63,7 +84,7 @@ function Find-CMake {
 
 $cmake = Find-CMake
 $configKey = $Configuration.ToLowerInvariant()
-$buildDir = Join-Path $softwareRoot "build\windows"
+$env:PATH = (Join-Path $qtDir "bin") + ";" + $env:PATH
 
 function Invoke-Configure {
     Write-Host "[PulseLab] Configure: Qt = $qtDir"
@@ -103,8 +124,10 @@ function Invoke-Build {
 }
 
 function Enable-QtRuntime {
-    $env:PATH = (Join-Path $qtDir "bin") + ";" + $env:PATH
     $env:QT_PLUGIN_PATH = Join-Path $qtDir "plugins"
+    if (!(Test-Path -LiteralPath "$env:QT_PLUGIN_PATH\platforms\qwindows.dll")) {
+        $env:QT_PLUGIN_PATH = Join-Path $qtDir "lib\qt6\plugins"
+    }
 }
 
 switch ($Action) {

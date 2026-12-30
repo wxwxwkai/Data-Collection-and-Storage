@@ -675,6 +675,7 @@ QLabel[role="authModeLabel"] {
     font-size: 12px;
 }
 
+QPushButton#bootstrapAdminButton,
 QPushButton#registerLinkButton {
     background-color: transparent;
     color: #2565D5;
@@ -684,10 +685,12 @@ QPushButton#registerLinkButton {
     font-weight: 700;
 }
 
+QPushButton#bootstrapAdminButton:hover,
 QPushButton#registerLinkButton:hover {
     color: #0B8FA7;
 }
 
+QPushButton#bootstrapAdminButton:focus,
 QPushButton#registerLinkButton:focus {
     color: #0B8FA7;
     border-bottom: 1px solid #58C7D3;

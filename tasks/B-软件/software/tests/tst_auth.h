@@ -17,6 +17,7 @@ private slots:
     void loginRequiresCorrectPasswordRoleAndActiveAccount();
     void loginUiShowsRequiredFieldsButtonsAndFailureText();
     void firstUserCanRegisterAndEnterWorkspace();
+    void firstAdministratorUsesUnifiedLogin();
     void profileMigrationBackfillsNicknameFromLoginId();
     void profileSettingsValidateAndPersistSecurely();
     void accountSettingsUiSavesProfileAndLogsOut();

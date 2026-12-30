@@ -508,6 +508,14 @@ ProfileResult AuthService::bindPhoneNumber(qint64 accountId, const QString &phon
     return ProfileResult{ProfileStatus::Ok, profileFromRecord(*account)};
 }
 
+bool AuthService::canBootstrapAdministrator() const
+{
+    // 查询失败时不能把未知状态当作尚无管理员。
+    storage::StorageError error;
+    return m_repository.accountCountByRole(QStringLiteral("ADMIN"), &error) == 0
+        && !error.isError();
+}
+
 bool AuthService::hasAdministrator() const
 {
     storage::StorageError error;

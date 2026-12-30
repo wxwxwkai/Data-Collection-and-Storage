@@ -36,6 +36,8 @@ signals:
                        qint64 accountId);
 
 private:
+    void changeEvent(QEvent *event) override;
+    void showRegistration(bool admin);
     void attemptLogin();
     void setMessage(const QString &text, bool error);
 
@@ -44,6 +46,7 @@ private:
     QLineEdit *m_password = nullptr;
     QPushButton *m_userButton = nullptr;
     QPushButton *m_registrationButton = nullptr;
+    QPushButton *m_adminRegistration = nullptr;
     QLabel *m_message = nullptr;
 };
 

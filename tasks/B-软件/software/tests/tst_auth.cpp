@@ -502,6 +502,58 @@ void AuthTest::loginUiShowsRequiredFieldsButtonsAndFailureText()
     QTest::qWait(20);
 }
 
+void AuthTest::firstAdministratorUsesUnifiedLogin()
+{
+    AuthTempDir temp;
+    QVERIFY(temp.isValid());
+    const auto database = openDatabase(temp);
+    QVERIFY(database);
+    AuthService auth(*database);
+    const QString password = QStringLiteral("TestPass#2026");
+    QVERIFY(auth.registerUser(QStringLiteral("member"), password, password).succeeded());
+    LoginWindow window(auth);
+    window.show();
+    auto *create = window.findChild<QPushButton *>(QStringLiteral("bootstrapAdminButton"));
+    QVERIFY(create && create->isVisible());
+    QTimer::singleShot(0, &window, [&] {
+        if (auto *dialog = window.findChild<QDialog *>()) dialog->reject();
+    });
+    create->click();
+    QVERIFY(create->isVisible());
+    QVERIFY(!auth.hasAdministrator());
+    QTimer::singleShot(0, &window, [&] {
+        auto *dialog = window.findChild<QDialog *>();
+        QVERIFY(dialog);
+        QTimer::singleShot(5000, dialog, &QDialog::reject);
+        QCOMPARE(dialog->windowTitle(), QStringLiteral("创建管理员账号"));
+        auto *id = dialog->findChild<QLineEdit *>(QStringLiteral("registrationIdEdit"));
+        auto *secret = dialog->findChild<QLineEdit *>(QStringLiteral("registrationPasswordEdit"));
+        auto *confirm = dialog->findChild<QLineEdit *>(QStringLiteral("registrationConfirmEdit"));
+        auto *submit = dialog->findChild<QPushButton *>(QStringLiteral("registrationSubmitButton"));
+        QVERIFY(id && secret && confirm && submit);
+        id->setText(QStringLiteral("first_admin"));
+        secret->setText(password);
+        confirm->setText(password);
+        submit->click();
+    });
+    create->click();
+    QVERIFY(auth.hasAdministrator());
+    QCOMPARE(auth.accountCount(), qint64(2));
+    QVERIFY(create->isHidden());
+    QVERIFY(window.registrationButton()->isVisible());
+    QCOMPARE(window.loginIdEdit()->text(), QStringLiteral("first_admin"));
+    QVERIFY(window.passwordEdit()->text().isEmpty());
+    QSignalSpy login(&window, &LoginWindow::authenticated);
+    window.passwordEdit()->setText(password);
+    window.userLoginButton()->click();
+    QCOMPARE(login.count(), 1);
+    QCOMPARE(login.first().first().value<AccountRole>(), AccountRole::Admin);
+    LoginWindow reopened(auth);
+    reopened.show();
+    auto *again = reopened.findChild<QPushButton *>(QStringLiteral("bootstrapAdminButton"));
+    QVERIFY(again && again->isHidden());
+}
+
 void AuthTest::firstUserCanRegisterAndEnterWorkspace()
 {
     AuthTempDir temp;

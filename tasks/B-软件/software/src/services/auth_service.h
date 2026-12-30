@@ -67,7 +67,7 @@ struct ProfileResult {
     bool succeeded() const { return status == ProfileStatus::Ok; }
 };
 
-// 普通用户可直接注册，保留旧管理员账号的服务接口。
+// 普通用户可直接注册，管理员仅允许首次创建。
 class AuthService final {
 public:
     explicit AuthService(storage::Database &database);
@@ -95,6 +95,7 @@ public:
     ProfileResult bindPhoneNumber(qint64 accountId, const QString &phoneNumber);
 
     bool hasAdministrator() const;
+    bool canBootstrapAdministrator() const;
     qint64 accountCount() const;
     /** Deletes only an ordinary account; its teaching profile stays archived. */
     AuthResult deleteUserAccount(qint64 actingAdministratorId, qint64 targetAccountId);
