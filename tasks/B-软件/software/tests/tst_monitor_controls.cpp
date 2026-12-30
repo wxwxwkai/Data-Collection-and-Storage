@@ -308,6 +308,19 @@ private slots:
         QVERIFY(historyTo->property("edited").toBool());
         QCOMPARE(historyBucket->currentData(), originalBucket);
         QVERIFY(button("exportSelected")->isEnabled());
+        // 从分钟汇总进入快捷范围后，回退应得到单次测量的秒级曲线。
+        for (int id : {int(stored.first().id), 0}) {
+            historySession->setValue(id);
+            historyBucket->setCurrentIndex(historyBucket->findData(60000));
+            button("historyQueryButton")->click();
+            dayButton->click();
+            dayButton->click();
+            QCOMPARE(historySession->value(), int(stored.first().id));
+            QCOMPARE(historyBucket->currentData().toInt(), 1000);
+            QCOMPARE(historyFrom->dateTime(), originalFrom);
+            QCOMPARE(historyTo->dateTime(), originalTo);
+            QVERIFY(window.findChild<QLabel*>("historyMessage")->text().contains("已从 SQLite"));
+        }
         dayButton->click();
         for (auto *b : window.findChildren<QPushButton*>()) {
             if (b->text() != "近7天") continue;

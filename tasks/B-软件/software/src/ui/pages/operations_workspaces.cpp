@@ -734,7 +734,8 @@ struct HistoryWorkspace::Impl {
     QTableWidget *details = nullptr;
     struct PreviousRange {
         QDateTime from, to;
-        int session, bucket;
+        int session;
+        qint64 bucketMs;
         bool edited;
     };
     std::optional<PreviousRange> previousRange;
@@ -1051,16 +1052,30 @@ HistoryWorkspace::HistoryWorkspace(services::HistoryService &history,
         if (d.previousRange) {
             const auto saved = *d.previousRange;
             d.clearPreviousRange();
+            // 默认视图与近24小时都按分钟汇总，短测量回退时优先打开单次明细。
+            if (saved.bucketMs == 60000) {
+                const auto filter = d.currentFilter();
+                const auto records = d.history->measurements(saved.session);
+                for (const auto &record : records) {
+                    if ((filter.subjectId && record.subjectId != filter.subjectId)
+                        || (filter.deviceId && record.deviceId != filter.deviceId)
+                        || record.end < saved.from.toMSecsSinceEpoch()
+                        || record.start >= saved.to.toMSecsSinceEpoch()
+                        || (!saved.session && !record.valid)) continue;
+                    openSession(record.id);
+                    return;
+                }
+            }
             d.from->setDateTime(saved.from);
             d.to->setDateTime(saved.to);
             d.to->setProperty("edited", saved.edited);
             d.session->setValue(saved.session);
-            d.bucket->setCurrentIndex(saved.bucket);
+            d.bucket->setCurrentIndex(d.bucket->findData(saved.bucketMs));
             d.query();
             return;
         }
         const Impl::PreviousRange saved{d.from->dateTime(), d.to->dateTime(), d.session->value(),
-                                        d.bucket->currentIndex(), d.to->property("edited").toBool()};
+                                        d.bucket->currentData().toLongLong(), d.to->property("edited").toBool()};
         quickRange(1);
         d.previousRange = saved;
         d.quick24->setText(QStringLiteral("返回原图"));
